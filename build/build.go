@@ -125,8 +125,8 @@ func (b Builder) Build(rev string, mode Mode) (string, error) {
 		return "", err
 	}
 	tags := string(mode)
-	if _, err := os.Stat(filepath.Join(raft, "configuration.go")); err != nil {
-		tags += ",raftv0" // before server IDs and membership entries
+	if isV0(raft) {
+		tags += ",raftv0"
 	}
 	for _, d := range []string{raft, main} {
 		if _, err := run(d, "go", "mod", "tidy", "-e"); err != nil {
@@ -170,6 +170,12 @@ func writeFeatures(raft, main string) error {
 		out += fmt.Sprintf("\t%q: %v,\n", name, bytes.Contains(src, []byte(name)))
 	}
 	return os.WriteFile(filepath.Join(main, "features.go"), []byte(out+"}\n"), 0o644)
+}
+
+// isV0 reports whether a raft source tree is older than server IDs.
+func isV0(raft string) bool {
+	_, err := os.Stat(filepath.Join(raft, "configuration.go"))
+	return err != nil
 }
 
 func glob(dir, pattern string) []string {

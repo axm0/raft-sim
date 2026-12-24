@@ -73,6 +73,9 @@ func (f *fsm) Restore(r io.ReadCloser) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.inc.node.c.check.restored(f.inc, f.st, st)
+	if f.inc.node.c.quiet.Load() {
+		f.inc.loads.Add(1)
+	}
 	f.st = st
 	return nil
 }

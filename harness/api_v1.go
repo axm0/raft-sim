@@ -40,6 +40,13 @@ func newRaft(inc *incarnation, conf *raft.Config, f raft.FSM, logs raft.LogStore
 	return raft.NewRaft(conf, f, logs, st, st, tr)
 }
 
+func (t *transport) AppendEntriesPipeline(id raft.ServerID, a raft.ServerAddress) (raft.AppendPipeline, error) {
+	if t.plan.noPipeline {
+		return nil, raft.ErrPipelineReplicationNotSupported
+	}
+	return t.NetworkTransport.AppendEntriesPipeline(id, a)
+}
+
 func apply(r *raft.Raft, data []byte, timeout time.Duration) raft.ApplyFuture {
 	return r.Apply(data, timeout)
 }

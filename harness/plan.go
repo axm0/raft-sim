@@ -25,6 +25,8 @@ type plan struct {
 	noPreVote     bool
 	batchApplyCh  bool
 	batchFSM      bool
+	noPipeline    bool
+	noFastPath    bool
 	gapless       bool
 	logCache      int
 
@@ -44,6 +46,9 @@ type plan struct {
 	switchEvery float64
 	stallEvery  float64
 	stallMax    time.Duration
+	slowEvery   float64
+	slowPause   time.Duration
+	slowFor     time.Duration
 }
 
 func pick[T any](r *rt.Rand, xs ...T) T { return xs[r.IntN(len(xs))] }
@@ -68,6 +73,8 @@ func newPlan(seed uint64) *plan {
 		batchApplyCh:  chance(r, 0.3),
 		batchFSM:      chance(r, 0.3),
 		gapless:       features["MonotonicLogStore"] && chance(r, 0.2),
+		noPipeline:    chance(r, 0.5),
+		noFastPath:    chance(r, 0.5),
 		logCache:      pick(r, 0, 0, 8, 64),
 		diskLatency:   pick(r, time.Duration(0), 1, 5) * time.Millisecond,
 		applyDelay:    pick(r, time.Duration(0), 0, 1) * time.Millisecond,
@@ -80,6 +87,9 @@ func newPlan(seed uint64) *plan {
 		switchEvery:   pick(r, 5.0, 30, 200),
 		stallEvery:    pick(r, 0.0, 300, 3000),
 		stallMax:      hb * pick(r, time.Duration(1), 4) / 4,
+		slowEvery:     pick(r, 0.0, 1000, 5000),
+		slowPause:     hb / pick(r, time.Duration(5), 20),
+		slowFor:       hb * pick(r, time.Duration(1), 4),
 	}
 	if chance(r, 0.15) {
 		p.diskErrors = 0.003
@@ -99,15 +109,39 @@ func newPlan(seed uint64) *plan {
 			p.faults[f] = 1
 		}
 	}
+	if p.ops["membership"] > 0 {
+		delete(p.faults, "readdress") // together they can leave no reachable quorum
+	}
 	p.faults["heal"] = 1 + len(p.faults)/2
 	return p
+}
+
+// tags names the features this seed uses, for analysis.
+func (p *plan) tags() []string {
+	var t []string
+	add := func(on bool, name string) {
+		if on {
+			t = append(t, name)
+		}
+	}
+	add(!p.noPipeline, "pipeline")
+	add(!p.noFastPath, "fast-path")
+	add(!p.noPreVote, "pre-vote")
+	add(p.snapThreshold < 1000 || p.ops["snapshot"]+p.ops["reload"] > 0, "snapshots")
+	add(p.diskErrors > 0, "disk-errors")
+	add(p.gapless, "gapless")
+	add(p.ops["transfer"]+p.ops["transfer-to"] > 0, "transfer")
+	add(p.ops["membership"] > 0, "membership")
+	add(p.ops["restore"] > 0, "restore")
+	add(p.faults["readdress"] > 0, "readdress")
+	return t
 }
 
 // calm turns every fault off, to smoke-test a build.
 func (p *plan) calm() {
 	p.faults = map[string]int{"heal": 1}
 	p.ops = map[string]int{"apply": 1}
-	p.diskErrors, p.netTail, p.stallEvery = 0, 0, 0
+	p.diskErrors, p.netTail, p.stallEvery, p.slowEvery = 0, 0, 0, 0
 }
 
 // draw picks a key with probability proportional to its weight. Keys are tried

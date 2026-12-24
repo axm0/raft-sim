@@ -264,14 +264,27 @@ func (c *cluster) fault(r *rt.Rand, q *requests, kind string) {
 	case "shutdown":
 		q.call(n, "shutdown", func(x *raft.Raft) error { return x.Shutdown().Error() }, func(error) { n.crash(true) })
 	case "readdress":
-		if hasServerIDs {
-			n.crash(true)
-			n.move()
-			n.restart()
-			if l := c.leader(r); l != nil {
-				q.call(l, "add-voter", func(x *raft.Raft) error { return membership(x, "add-voter", n).Error() }, nil)
-			}
+		// One at a time: if two servers move before the cluster has learned
+		// either address, nobody can reach a quorum and raft is not to blame.
+		if !hasServerIDs || !n.member || c.moving != nil && c.moving != n {
+			return
 		}
+		c.moving = n
+		n.crash(true)
+		n.move()
+		n.restart()
+		rt.Go(0, func() { c.announce(r, q, n) })
+	}
+}
+
+// announce keeps telling the cluster the new address of n until it commits.
+func (c *cluster) announce(r *rt.Rand, q *requests, n *node) {
+	moves := n.moves
+	err := c.onLeader(r, q, c.plan.chaos, "add-voter", func(_ *node, x *raft.Raft) error {
+		return membership(x, "add-voter", n).Error()
+	})
+	if err == nil && n.moves == moves && c.moving == n {
+		c.moving = nil
 	}
 }
 

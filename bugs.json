@@ -1,0 +1,8 @@
+[
+  {"id": "695", "set": "tuned", "title": "Heartbeats handled off the main thread race with it",
+   "before": "54badfbf1b4133b294511b1f011ea441f16a2c0a", "after": "f246deb900cc0a7f131c888de6958b14592c94c7"},
+  {"id": "696", "set": "tuned", "title": "Stuck leadership transfer blocks a later leadership",
+   "before": "80648832372a6458fdecd505d87be1cf68161491", "after": "eb2344f92ff2395e45ca6e9c781039cecf0faad8"},
+  {"id": "697", "set": "tuned", "title": "InstallSnapshot keeps conflicting entries",
+   "before": "a5b469295ddc9924541477eafe34bf59a8571063", "after": "b62659f8bdb38702fed3c956f7d6b40905e4d29d"}
+]

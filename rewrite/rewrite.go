@@ -247,8 +247,26 @@ func (r *rewriter) post(c *astutil.Cursor) bool {
 		c.Replace(r.selectStmt(n))
 	case *ast.RangeStmt:
 		r.rangeStmt(c, n)
+	case *ast.FuncDecl:
+		r.formatter(n)
 	}
 	return true
+}
+
+// formatter makes String() string and Error() string methods atomic. A logging
+// package calls them while it holds a lock the scheduler cannot see.
+func (r *rewriter) formatter(n *ast.FuncDecl) {
+	if n.Recv == nil || n.Name.Name != "String" && n.Name.Name != "Error" || len(n.Type.Params.List) > 0 ||
+		n.Type.Results == nil || len(n.Type.Results.List) != 1 {
+		return
+	}
+	if id, ok := n.Type.Results.List[0].Type.(*ast.Ident); !ok || id.Name != "string" {
+		return
+	}
+	n.Body.List = append([]ast.Stmt{
+		&ast.ExprStmt{X: &ast.CallExpr{Fun: r.rt("Enter")}},
+		&ast.DeferStmt{Call: &ast.CallExpr{Fun: r.rt("Exit")}},
+	}, n.Body.List...)
 }
 
 // call handles the builtins make, close, len and cap on channels.

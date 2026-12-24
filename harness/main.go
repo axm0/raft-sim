@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime"
 	"strings"
 	"syscall"
 	"time"
@@ -22,6 +23,7 @@ var verbose bool
 type outcome struct {
 	Seed      uint64     `json:"seed"`
 	Violation *violation `json:"violation,omitempty"`
+	Tags      []string   `json:"tags,omitempty"`
 	Hash      string     `json:"hash,omitempty"`
 	Steps     uint64     `json:"steps,omitempty"`
 	VirtualMS int64      `json:"virtual_ms"`
@@ -42,7 +44,8 @@ func runSeed(seed uint64, faults bool, trace, logs io.Writer) outcome {
 	}
 	c := &cluster{plan: p, logs: logs}
 	c.check = newChecker(c)
-	opt := rt.Options{Seed: seed, SwitchEvery: p.switchEvery, StallEvery: p.stallEvery, StallMax: p.stallMax, OnPanic: c.panicked}
+	opt := rt.Options{Seed: seed, SwitchEvery: p.switchEvery, StallEvery: p.stallEvery, StallMax: p.stallMax,
+		SlowEvery: p.slowEvery, SlowPause: p.slowPause, SlowFor: p.slowFor, OnPanic: c.panicked}
 	if trace != nil {
 		opt.Trace = func(line string) { fmt.Fprintln(trace, line) }
 	}
@@ -51,7 +54,7 @@ func runSeed(seed uint64, faults bool, trace, logs io.Writer) outcome {
 		c.run()
 		virtual = c.elapsed()
 	})
-	o := outcome{Seed: seed, Violation: c.check.first, Steps: res.Steps, VirtualMS: virtual.Milliseconds(), Stuck: res.Stuck, CPUMS: cpu()}
+	o := outcome{Seed: seed, Violation: c.check.first, Tags: p.tags(), Steps: res.Steps, VirtualMS: virtual.Milliseconds(), Stuck: res.Stuck, CPUMS: cpu()}
 	if rt.Deterministic {
 		o.Hash = fmt.Sprintf("%016x", res.Hash)
 	}
@@ -99,6 +102,7 @@ func main() {
 	trace := flag.Bool("trace", false, "print every scheduling decision")
 	events := flag.Bool("events", false, "print events only")
 	raftLog := flag.Bool("log", false, "include raft's own log")
+	stacks := flag.Bool("stacks", false, "print all goroutine stacks after each seed")
 	flag.Parse()
 	verbose = *trace || *events
 	out := bufio.NewWriter(os.Stdout)
@@ -116,6 +120,10 @@ func main() {
 			logs = &raftLines{out}
 		}
 		o := runSeed(seed, *faults, tr, logs)
+		if *stacks {
+			buf := make([]byte, 1<<24)
+			out.Write(buf[:runtime.Stack(buf, true)])
+		}
 		b, _ := json.Marshal(o)
 		out.Write(append(b, '\n'))
 		out.Flush()

@@ -27,6 +27,11 @@ type Options struct {
 	StallEvery float64
 	// StallMax bounds one stall.
 	StallMax time.Duration
+	// SlowEvery is the mean number of scheduling points between slow spells. In
+	// one, a single goroutine pauses for up to SlowPause at each of its
+	// scheduling points, for SlowFor of virtual time.
+	SlowEvery          float64
+	SlowPause, SlowFor time.Duration
 	// OnPanic is called when a goroutine of a non-zero group panics.
 	OnPanic func(group int, value any, stack string)
 	// Trace, when set, receives one line per scheduling decision.
@@ -60,6 +65,9 @@ type sched struct {
 	noYield int
 	toFlip  uint64
 	toStall uint64
+	toSlow  uint64
+	slow    *gor
+	slowEnd time.Duration
 	stop    bool
 	chans   uint64
 }
@@ -84,6 +92,7 @@ func Run(opt Options, main func()) Result {
 	s = &sched{opt: opt, rng: rand.New(rand.NewPCG(opt.Seed, 0x9e3779b97f4a7c15)), hash: 14695981039346656037}
 	s.toFlip = s.gap(opt.SwitchEvery)
 	s.toStall = s.gap(opt.StallEvery)
+	s.toSlow = s.gap(opt.SlowEvery)
 	done := false
 	spawn(0, func() { main(); done = true; s.stop = true })
 	s.loop()
@@ -200,6 +209,20 @@ func Yield() {
 	s.now += stepCost
 	s.toFlip--
 	s.toStall--
+	s.toSlow--
+	if s.toSlow == 0 {
+		s.toSlow = s.gap(s.opt.SlowEvery)
+		if s.cur.group != 0 {
+			s.slow, s.slowEnd = s.cur, s.now+s.opt.SlowFor
+		}
+	}
+	if s.cur == s.slow {
+		if s.now < s.slowEnd {
+			Sleep(time.Duration(s.rng.Float64() * float64(s.opt.SlowPause)))
+			return
+		}
+		s.slow = nil
+	}
 	if s.toStall == 0 {
 		s.toStall = s.gap(s.opt.StallEvery)
 		if s.cur.group != 0 {
@@ -245,5 +268,9 @@ func Rand() *rand.Rand { return s.rng }
 // Elapsed is the virtual time since the start of the simulation.
 func Elapsed() time.Duration { return s.now }
 
-// Calm ends stalls for the rest of the run. Switching goes on.
-func Calm() { s.opt.StallEvery, s.toStall = 0, 1<<62 }
+// Calm ends stalls and slow spells for the rest of the run. Switching goes on.
+func Calm() {
+	s.opt.StallEvery, s.toStall = 0, 1<<62
+	s.opt.SlowEvery, s.toSlow = 0, 1<<62
+	s.slow = nil
+}

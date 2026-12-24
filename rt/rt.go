@@ -20,6 +20,9 @@ type Options struct {
 	SwitchEvery float64
 	StallEvery  float64
 	StallMax    time.Duration
+	SlowEvery   float64
+	SlowPause   time.Duration
+	SlowFor     time.Duration
 	Trace       func(string)
 	OnPanic     func(group int, value any, stack string)
 }

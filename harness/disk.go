@@ -142,14 +142,17 @@ func (s *store) DeleteRange(lo, hi uint64) error {
 		for i := max(lo, s.first); i <= min(hi, s.last); i++ {
 			delete(s.logs, i)
 		}
-		if lo <= s.first {
-			s.first = max(s.first, hi+1)
-		}
-		if hi >= s.last && lo > 0 {
-			s.last = min(s.last, lo-1)
-		}
-		if s.first > s.last {
+		// First and last are the ends of what is left, even across a gap, as
+		// in a store ordered by key.
+		if len(s.logs) == 0 {
 			s.first, s.last = 0, 0
+			return
+		}
+		for s.logs[s.first] == nil {
+			s.first++
+		}
+		for s.logs[s.last] == nil {
+			s.last--
 		}
 	})
 }

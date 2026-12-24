@@ -22,6 +22,7 @@ type cluster struct {
 	logs   io.Writer
 	groups int
 	quiet  atomic.Bool // faults have ended
+	moving *node       // server whose new address is not committed yet
 }
 
 func (c *cluster) elapsed() time.Duration { return time.Since(c.start) }
@@ -36,8 +37,7 @@ type node struct {
 	peers   []string // peer list of raft before 1.0
 	disk    *disk
 	inc     *incarnation // nil while down
-	panics  int
-	moves   int // address changes
+	moves   int          // address changes
 }
 
 // incarnation is one process lifetime of a server.
@@ -48,6 +48,7 @@ type incarnation struct {
 	raft  atomic.Value // *raft.Raft, once started
 	fsm   *fsm
 	lis   *listener
+	loads atomic.Int64 // snapshots restored since faults ended
 	app   atomic.Int64 // last value seen on LeaderCh: 0 none, 1 false, 2 true
 }
 
@@ -116,7 +117,7 @@ func (n *node) boot() {
 			f = batchFSM{inc.fsm}
 		}
 		inc.lis = c.net.listen(inc, n.addr)
-		tr := raft.NewNetworkTransport(inc.lis, 3, p.rpcTimeout, c.logs)
+		tr := &transport{raft.NewNetworkTransport(inc.lis, 3, p.rpcTimeout, c.logs), p}
 		r, err := newRaft(inc, conf, f, logs, st, tr)
 		if err != nil {
 			rt.Event(fmt.Sprintf("%s cannot start: %v", n.name, err))
@@ -135,6 +136,19 @@ func (n *node) boot() {
 			}
 		}
 	})
+}
+
+// transport is raft's own network transport, minus the optional parts that a
+// plan leaves out. Other transports lack them too.
+type transport struct {
+	*raft.NetworkTransport
+	plan *plan
+}
+
+func (t *transport) SetHeartbeatHandler(f func(raft.RPC)) {
+	if !t.plan.noFastPath {
+		t.NetworkTransport.SetHeartbeatHandler(f)
+	}
 }
 
 // crash stops a server at once. With reset its connections break; otherwise,
@@ -179,9 +193,11 @@ func (c *cluster) panicked(group int, v any, stack string) {
 	}
 	for _, n := range c.nodes {
 		if n.inc != nil && n.inc.group == group {
-			n.panics++
 			n.inc.dead.Store(true)
+			n.inc.lis.Close()
 			n.inc = nil
+			// A supervisor starts the process again.
+			rt.Go(0, func() { time.Sleep(c.plan.heartbeat); n.restart() })
 		}
 	}
 }
