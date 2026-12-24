@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"strings"
 
 	"raftsim/build"
 	"raftsim/search"
@@ -14,6 +15,7 @@ func report(dir string, bugs []search.Bug, tools []string, other string, reps in
 	fmt.Println("|---|---|---|---|---|---|---|---|---|---|---|")
 	found := map[string][]float64{}
 	strict := map[string]int{}
+	drops := map[string][]string{}
 	plain := map[string][2]int{} // found and total, without hinted bugs
 	for _, bug := range bugs {
 		for _, tool := range tools {
@@ -28,10 +30,13 @@ func report(dir string, bugs []search.Bug, tools []string, other string, reps in
 				if v.AllSeeds {
 					strict[tool]++
 				}
-			case v.Weak != nil && (v.Drop == nil || v.Weak.Before >= 3):
-				label, f = "missed (weak)", v.Weak
 			case v.Drop != nil:
 				label, f = "missed (rate drop)", v.Drop
+			case v.Weak != nil:
+				label, f = "missed (weak)", v.Weak
+			}
+			if !v.Detected() && v.Drop != nil {
+				drops[tool] = append(drops[tool], bug.ID)
 			}
 			found[tool] = append(found[tool], hit)
 			if !bug.Hinted {
@@ -59,6 +64,8 @@ func report(dir string, bugs []search.Bug, tools []string, other string, reps in
 		lo, hi = stats.Wilson(p[0], p[1])
 		fmt.Printf("%s: %d of the %d bugs that no part of the harness was made for (95%% interval %.0f%% to %.0f%%)\n",
 			tool, p[0], p[1], 100*lo, 100*hi)
+		fmt.Printf("%s: not counted, but some failure became significantly rarer for %d more: %s\n",
+			tool, len(drops[tool]), strings.Join(drops[tool], " "))
 	}
 	if len(tools) == 2 {
 		diff := make([]float64, len(bugs))

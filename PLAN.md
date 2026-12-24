@@ -172,3 +172,15 @@ for every seed, and the full scheduling traces of three seeds were identical.
 
 The tag `freeze` marks this commit. The held-out run uses the same budget. The
 control runs the version before each fix against itself, with other seeds.
+
+## After the freeze
+
+Held-out search and control: 510,000 seeds, none lost, at most five processes. Against
+the thresholds above:
+
+- Generalises: **failed**. 6 of 34, lower end of the interval 8%, needed 25%.
+- Scheduler helps: **failed**. 6 against 5, interval of the difference +0 to +9 points.
+- Control: 0 of 34 for both tools.
+
+Since the tag, only the report changed: it now also counts and lists rate drops. That
+count was added after seeing the results, and is marked so in the README.

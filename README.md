@@ -7,7 +7,23 @@ it](https://antithesis.com/blog/2026/finding-bugs-in-raft-implementations/). Can
 free simulator on one laptop find those bugs, and does it also find real bugs it
 was never adjusted for?
 
-<!-- RESULT -->
+**Answer: partly.** It found two of the three bugs it was tuned on, but only 6 of 34
+older bugs it had not been tuned on. That is below the bar I had set in advance.
+Controlling the order of goroutines did not clearly help either: an ordinary Go
+build with the same faults found 5 of the same bugs.
+
+| | simulator | baseline: same faults, no scheduler |
+|---|---|---|
+| Tuned bugs found (695, 696, 697) | 2 of 3 | 1 of 3 |
+| Held-out bugs found | **6 of 34** (18%, 95% interval 8% to 34%) | **5 of 34** (15%, 6% to 30%) |
+| without the 8 bugs that a part of the harness was made for | 3 of 26 (12%, 4% to 29%) | 2 of 26 (8%, 2% to 24%) |
+| Same test with nothing to find (control) | 0 of 34 | 0 of 34 |
+| Same seed gives the same run | yes | no |
+
+- Pass mark for "finds bugs it was not tuned on": lower end of the interval at least
+  25%. **Failed** (8%).
+- Pass mark for "the scheduler helps": interval of the difference above zero.
+  **Failed** (+0 to +9 points).
 
 ## How it works
 
@@ -33,7 +49,7 @@ server restarts. A normal test cannot repeat that luck. This one can.
 
 **The baseline** is the same harness, faults, checkers and CPU budget, but with
 Go's own scheduler in charge. It runs inside `testing/synctest`, so it has virtual
-time too and is about as fast. What it lacks is control over the order of
+time too and is about as fast (0.14 CPU-seconds per seed, against 0.11). What it lacks is control over the order of
 goroutines, and replay.
 
 ## Rules fixed in advance
@@ -48,7 +64,36 @@ the fix, never in the fixed version under the same budget, often enough that cha
 is a poor explanation (Fisher's exact test, p < 0.001), and its first seed replays to
 the same trace.
 
-<!-- TABLE -->
+## Results
+
+500 seeds in each of 5 repetitions, for each version and tool: 370,000 seeds, plus
+170,000 for the control. "Failing" counts seeds with the failure in the last column.
+
+| bug | what was wrong | simulator: failing before, after | seeds to first (median) | baseline | failure |
+|---|---|---|---|---|---|
+| 695 (tuned) | Heartbeats race with the main loop | **17, 0** of 2,500 | 113 | 3, 0: too few | log matching |
+| 696 (tuned) | Stuck leadership transfer blocks writes | **80, 0** of 2,500 | 23 | **79, 0** (33) | no commit after faults |
+| 697 (tuned) | Snapshot install keeps conflicting entries | 9, 0: too few, needs 10 | 179 | 6, 0: too few | endless snapshot loop |
+| `7f565bb` | Last log index goes stale | **353, 0** of 2,500 | 9 | **258, 0** of 1,759 (5) | panic: log not found |
+| `fe8cdcd` | Commits and restores out of order | **174, 0** of 2,500 | 7 | **78, 0** (32) | commands out of order |
+| `a65e906` * | User restore strands older commits | **467, 0** of 2,500 | 4 | **506, 0** (2) | request never answered |
+| `6e41709` * | Leader lease counts servers without a vote | **39, 0** of 2,500 | 26 | **49, 0** (29) | leader does not step down |
+| `e8ce96e` * | Candidate drops a transfer request | **12, 0** of 2,500 | 110 | **10, 0** (362) | request never answered |
+| `d68b78b` | Gaps in the leadership transfer | **13, 0** of 317 | 114 | 8, 0: too few | log matching |
+
+\* A part of the harness was made with this bug in mind; see HELDOUT.md. The other 28
+held-out bugs were missed by both tools. [RESULTS.md](RESULTS.md) has every row.
+
+**Why so many misses?** One reason is the rule, and one is the library. Many versions
+have other bugs that fail in the same way, so a failure that a fix makes much rarer
+still turns up after it, and the rule then says "missed". For `6b4e320`, for example,
+38 of 2,500 seeds ended without a leader before the fix, and 2 after it. Counting
+such significant drops, which I did only after seeing the results, adds 8 bugs for the
+simulator and 11 for the baseline; in the control it adds 1 and 0. It does not make the
+simulator look better than the baseline.
+
+Failures on today's version of raft, among them a crash I found no report of, are in
+[FINDINGS.md](FINDINGS.md).
 
 ## Try it
 
@@ -58,22 +103,25 @@ You need Go 1.26 or later and git. The first run downloads raft.
 go build -o bin/raftsim ./cmd/raftsim
 
 # Replay one seed. It prints every event up to the failure.
-./bin/raftsim replay -set 696 -seed 35
+./bin/raftsim replay -set 696 -seed 45
 
 # The same seed with the proposed fix, and with raft's own log.
-./bin/raftsim replay -set 696 -seed 35 -side after -log
+./bin/raftsim replay -set 696 -seed 45 -side after -log
 
-# Search any version for five CPU-minutes.
-./bin/raftsim build -rev v1.7.3
 ```
 
-<!-- REPLAY -->
+To replay any other bug, give its id and seed: 695 seed 256, 696 seed 45, `7f565bb`
+seed 9, `fe8cdcd` seed 21, `a65e906` seed 1, `6e41709` seed 179, `e8ce96e` seed 449,
+`d68b78b` seed 97. All eight gave the same trace hash when run again (`raftsim verify`). The baseline has no seeds to replay, since Go's scheduler is not fixed.
 
-To repeat the whole experiment (several hours on five cores):
+To repeat the whole experiment (about four hours with five processes; check out the
+tag `freeze` for the exact code that was used):
 
 ```sh
 go test ./...
-./bin/raftsim search -set heldout -tool sim,native -out results/heldout -workers 5
+./bin/raftsim search -set tuned -tool sim,native -out results/tuned
+./bin/raftsim search -set heldout -tool sim,native -out results/heldout
+./bin/raftsim search -set heldout -tool sim,native -out results/heldout -control
 ./bin/raftsim report -set heldout -tool sim,native -out results/heldout
 ./bin/raftsim verify -set heldout -out results/heldout
 ```
@@ -82,7 +130,21 @@ go test ./...
 
 ## Limits
 
-<!-- LIMITS -->
+- **I had read the history.** I chose the held-out bugs from the commit log before the
+  harness was finished, so its faults and checks are not blind to them. Eight bugs with a
+  direct link are marked. I also ran one held-out version with faults before the freeze
+  by mistake, without looking at the outcome (PLAN.md, item 15).
+- **"Missed" means missed within 2,500 seeds**, by a strict rule. It does not mean that a
+  bug cannot be reached.
+- **A found bug is matched by its failure, not by its cause.** The failure stops with the
+  fix, but I did not trace every one of them to the changed lines.
+- **The fixes for 695, 696 and 697 are open pull requests** (753, 708, 735). They are not
+  official.
+- **The network, disks and state machine are models.** Real files, TCP and TLS are not
+  tested. Disk writes are all or nothing.
+- **Exact replay holds for one Go version and one processor type.** I checked it on Go
+  1.27 on Apple silicon only.
+- **Older versions of raft** are compiled with today's Go, with small adaptations.
 
 ## What existed before
 
@@ -96,6 +158,10 @@ go test ./...
 - [mangosim](https://github.com/escoza/mangosim) and
   [seedfall](https://github.com/kunalgoesbyken/seedfall) have run on
   hashicorp/raft too. mangosim found issues 754 and 767.
+
+I read these projects but did not run faultline on hashicorp/raft, so I cannot say how
+well it would do. I wrote a separate runtime because of the atomics, and because
+versions back to 2015 have to be rewritten without changes by hand.
 
 So a simulator that finds bugs in this library is not new. The part I did not find
 elsewhere is the measurement: a frozen simulator, a list of historical bugs fixed
