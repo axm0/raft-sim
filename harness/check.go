@@ -84,8 +84,10 @@ func (k *checker) stored(inc *incarnation, l *raft.Log, prevTerm uint64) {
 	if r == nil {
 		return
 	}
-	if leader, term := role(r.(*raft.Raft)); leader && term == l.Term && l.Type == raft.LogNoop {
-		k.leading(inc, term, l.Index)
+	// Only a leader writes entries of its own while in the leader role. Its
+	// role alone proves less: it may be read halfway through a change of term.
+	if leader, term := role(r.(*raft.Raft)); leader && term == l.Term {
+		k.leading(inc, term, l)
 	}
 }
 
@@ -99,9 +101,9 @@ func role(r *raft.Raft) (leader bool, term uint64) {
 	return
 }
 
-// leading notes that a server leads a term. The caller holds mu. noop is the
-// index of the entry that opened its term, or 0 when only sampled.
-func (k *checker) leading(inc *incarnation, term, noop uint64) {
+// leading notes that a server leads a term, since it writes entry l there. The
+// caller holds mu.
+func (k *checker) leading(inc *incarnation, term uint64, l *raft.Log) {
 	name := inc.node.name
 	was, ok := k.leaders[term]
 	if ok && was != name {
@@ -112,8 +114,8 @@ func (k *checker) leading(inc *incarnation, term, noop uint64) {
 		rt.Event(fmt.Sprintf("%s leads term %d", name, term))
 		k.leaders[term] = name
 	}
-	if noop == 0 {
-		return
+	if l.Type != raft.LogNoop {
+		return // not the entry that opens a term
 	}
 	// Leader completeness: everything known committed before this term must be
 	// in the new leader's log, unless its snapshot already covers it.
@@ -127,14 +129,6 @@ func (k *checker) leading(inc *incarnation, term, noop uint64) {
 			k.fail("leader-completeness", "", "leader %s of term %d lacks committed entry %d/%d", name, term, index, e.term)
 			return
 		}
-	}
-}
-
-func (k *checker) sample(inc *incarnation, r *raft.Raft) {
-	if leader, term := role(r); leader {
-		k.mu.Lock()
-		defer k.mu.Unlock()
-		k.leading(inc, term, 0)
 	}
 }
 

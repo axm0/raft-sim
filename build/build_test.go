@@ -26,11 +26,11 @@ func builder(t *testing.T, old, new string) string {
 	return bin
 }
 
-// A seed must give the same trace in another process, whatever the number of
-// threads and wherever in the process the seed runs.
+// A seed must give the same trace in another process, wherever in the process it
+// runs.
 func TestReplay(t *testing.T) {
 	bin := builder(t, "", "")
-	all, _, fault := search.Exec(bin, 1, 40, 8)
+	all, _, fault := search.Exec(bin, 1, 40)
 	if fault != "" || len(all) != 40 {
 		t.Fatalf("%d seeds, fault %q", len(all), fault)
 	}
@@ -40,7 +40,7 @@ func TestReplay(t *testing.T) {
 		if s.Seed%4 != 0 {
 			continue
 		}
-		again, _, _ := search.Exec(bin, s.Seed, 1, 1)
+		again, _, _ := search.Exec(bin, s.Seed, 1)
 		if len(again) != 1 || again[0].Hash != s.Hash || again[0].Signature() != s.Signature() {
 			t.Errorf("seed %d: %+v then %+v", s.Seed, s, again)
 		}
@@ -57,7 +57,7 @@ func TestCheckersSeePlantedBugs(t *testing.T) {
 		{"minority quorum", "return voters/2 + 1", "return voters / 2", "leader-completeness"},
 		{"conflicting entries kept", "if entry.Term != storeEntry.Term {", "if false && entry.Term != storeEntry.Term {", "state-machine-safety: divergence"},
 	} {
-		out, _, _ := search.Exec(builder(t, c.old, c.new), 1, 120, 2)
+		out, _, _ := search.Exec(builder(t, c.old, c.new), 1, 120)
 		n := 0
 		for _, s := range out {
 			if s.Signature() == c.want {

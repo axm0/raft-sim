@@ -48,6 +48,7 @@ func runSeed(seed uint64, faults bool, trace, logs io.Writer) outcome {
 		SlowEvery: p.slowEvery, SlowPause: p.slowPause, SlowFor: p.slowFor, OnPanic: c.panicked}
 	if trace != nil {
 		opt.Trace = func(line string) { fmt.Fprintln(trace, line) }
+		fmt.Fprintf(trace, "plan %+v\n", *p)
 	}
 	var virtual time.Duration
 	res := rt.Run(opt, func() {
@@ -78,16 +79,6 @@ func (c *cluster) run() {
 		n.boot()
 	}
 	q := &requests{open: map[int]request{}}
-	rt.Go(0, func() {
-		for {
-			for _, n := range c.nodes {
-				if inc := n.inc; inc.get() != nil {
-					c.check.sample(inc, inc.get())
-				}
-			}
-			time.Sleep(p.heartbeat / 20)
-		}
-	})
 	for i := range p.clients {
 		rt.Go(0, func() { c.client(i, q) })
 	}

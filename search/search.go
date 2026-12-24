@@ -22,7 +22,8 @@ import (
 type Bug struct {
 	ID     string `json:"id"`
 	Title  string `json:"title"`
-	Set    string `json:"set"` // tuned or heldout
+	Set    string `json:"set"`    // tuned or heldout
+	Hinted bool   `json:"hinted"` // part of the harness goes straight to it
 	Before string `json:"before"`
 	After  string `json:"after"`
 }
@@ -104,16 +105,17 @@ func (j Job) firstSeed() uint64 {
 
 // Config fixes the budget.
 type Config struct {
-	Root       string
-	Dir        string
-	Budget     time.Duration // CPU time per job
-	Workers    int
-	NativeProc int // GOMAXPROCS for the baseline
+	Root    string
+	Dir     string
+	Seeds   int // per job
+	Workers int // processes at a time, one core each
 }
 
 const (
-	batch   = 40              // seeds per process, which bounds memory
-	timeout = 5 * time.Minute // wall-clock limit per process, ample on a busy machine
+	// maxWorkers leaves most of a laptop to other work.
+	maxWorkers = 5
+	batch      = 40              // seeds per process, which bounds memory
+	timeout    = 5 * time.Minute // wall-clock limit per process, ample on a busy machine
 )
 
 // Run does every job whose result file does not exist yet.
@@ -136,7 +138,7 @@ func Run(cfg Config, jobs []Job) error {
 	}
 	queue := make(chan Job)
 	var wg sync.WaitGroup
-	for range cfg.Workers {
+	for range min(cfg.Workers, maxWorkers) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -169,18 +171,23 @@ func one(cfg Config, j Job, bin string) (seeds, failing int, err error) {
 	defer f.Close()
 	z := gzip.NewWriter(f)
 	enc := json.NewEncoder(z)
-	procs := 1
-	if j.Tool == build.Native {
-		procs = cfg.NativeProc
-	}
 	var used time.Duration
-	for next := j.firstSeed(); used < cfg.Budget; {
-		out, cpu, fault := Exec(bin, next, batch, procs)
+	for next, end := j.firstSeed(), j.firstSeed()+uint64(cfg.Seeds); next < end; {
+		n := min(batch, int(end-next))
+		out, cpu, fault := Exec(bin, next, n)
+		if fault == hang && len(out) < n {
+			// The machine may just be busy. Give the seed a process of its own.
+			var more []Seed
+			var extra time.Duration
+			more, extra, fault = Exec(bin, next+uint64(len(out)), 1)
+			for _, s := range more {
+				s.CPUMS += float64(cpu.Milliseconds())
+				out = append(out, s)
+			}
+			cpu += extra
+		}
 		for _, s := range out {
 			s.CPUMS += float64(used.Milliseconds())
-			if s.CPUMS > float64(cfg.Budget.Milliseconds()) {
-				break
-			}
 			seeds++
 			if s.Violation != nil {
 				failing++
@@ -202,13 +209,16 @@ func one(cfg Config, j Job, bin string) (seeds, failing int, err error) {
 	return seeds, failing, os.Rename(tmp, j.Path(cfg.Dir))
 }
 
-// Exec runs count seeds in one process. fault says why it ended early, if so.
-func Exec(bin string, from uint64, count, procs int) (out []Seed, cpu time.Duration, fault string) {
+const hang = "hang"
+
+// Exec runs count seeds in one process, on one core and at low priority. fault
+// says why it ended early, if so.
+func Exec(bin string, from uint64, count int) (out []Seed, cpu time.Duration, fault string) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, bin, "-from", fmt.Sprint(from), "-count", fmt.Sprint(count))
+	cmd := exec.CommandContext(ctx, "nice", "-n", "10", bin, "-from", fmt.Sprint(from), "-count", fmt.Sprint(count))
 	// Fewer garbage collections save about 15% of the CPU time of either tool.
-	cmd.Env = append(os.Environ(), "GOGC=400", fmt.Sprintf("GOMAXPROCS=%d", procs))
+	cmd.Env = append(os.Environ(), "GOGC=400", "GOMAXPROCS=1")
 	var errText strings.Builder
 	cmd.Stderr = &errText
 	pipe, err := cmd.StdoutPipe()
@@ -229,7 +239,7 @@ func Exec(bin string, from uint64, count, procs int) (out []Seed, cpu time.Durat
 	err = cmd.Wait()
 	cpu = cmd.ProcessState.UserTime() + cmd.ProcessState.SystemTime()
 	if ctx.Err() != nil {
-		return out, cpu, "hang"
+		return out, cpu, hang
 	}
 	if err != nil {
 		line, _, _ := strings.Cut(errText.String(), "\n")

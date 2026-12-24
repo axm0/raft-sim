@@ -9,14 +9,15 @@ import (
 )
 
 // report prints one table row per bug and tool, then recall with intervals.
-func report(dir string, bugs []search.Bug, tools []string, other string, reps int, budget float64) {
-	fmt.Println("| bug | tool | result | failing before | failing after | signature | group of seeds | reps that hit | median s to first | first seed |")
-	fmt.Println("|---|---|---|---|---|---|---|---|---|---|")
+func report(dir string, bugs []search.Bug, tools []string, other string, reps int) {
+	fmt.Println("| bug | tool | result | failing before | failing after | signature | group of seeds | reps that hit | median seeds to first | median CPU s to first | first seed |")
+	fmt.Println("|---|---|---|---|---|---|---|---|---|---|---|")
 	found := map[string][]float64{}
 	strict := map[string]int{}
+	plain := map[string][2]int{} // found and total, without hinted bugs
 	for _, bug := range bugs {
 		for _, tool := range tools {
-			v := search.Judge(dir, bug, build.Mode(tool), other, reps, budget)
+			v := search.Judge(dir, bug, build.Mode(tool), other, reps)
 			label, f := "missed", (*search.Finding)(nil)
 			hit := 0.0
 			switch {
@@ -33,12 +34,16 @@ func report(dir string, bugs []search.Bug, tools []string, other string, reps in
 				label, f = "missed (rate drop)", v.Drop
 			}
 			found[tool] = append(found[tool], hit)
+			if !bug.Hinted {
+				p := plain[tool]
+				plain[tool] = [2]int{p[0] + int(hit), p[1] + 1}
+			}
 			if f == nil {
-				fmt.Printf("| %s | %s | %s | 0/%d | 0/%d | | | | | |\n", bug.ID, tool, label, v.Seeds[0], v.Seeds[1])
+				fmt.Printf("| %s | %s | %s | 0/%d | 0/%d | | | | | | |\n", bug.ID, tool, label, v.Seeds[0], v.Seeds[1])
 				continue
 			}
-			fmt.Printf("| %s | %s | %s | %d/%d | %d/%d | %s | %s | %d/%d | %.1f | %d |\n", bug.ID, tool, label,
-				f.Before, f.BeforeN, f.After, f.AfterN, f.Signature, f.Stratum, f.Hits, reps, stats.Median(f.First), f.Seed)
+			fmt.Printf("| %s | %s | %s | %d/%d | %d/%d | %s | %s | %d/%d | %.0f | %.0f | %d |\n", bug.ID, tool, label,
+				f.Before, f.BeforeN, f.After, f.AfterN, f.Signature, f.Stratum, f.Hits, reps, stats.Median(f.First), stats.Median(f.CPU), f.Seed)
 		}
 	}
 	fmt.Println()
@@ -50,6 +55,10 @@ func report(dir string, bugs []search.Bug, tools []string, other string, reps in
 		lo, hi := stats.Wilson(n, len(bugs))
 		fmt.Printf("%s: found %d of %d (%.0f%%, 95%% interval %.0f%% to %.0f%%); %d of them without leaving out any seeds\n",
 			tool, n, len(bugs), 100*float64(n)/float64(len(bugs)), 100*lo, 100*hi, strict[tool])
+		p := plain[tool]
+		lo, hi = stats.Wilson(p[0], p[1])
+		fmt.Printf("%s: %d of the %d bugs that no part of the harness was made for (95%% interval %.0f%% to %.0f%%)\n",
+			tool, p[0], p[1], 100*lo, 100*hi)
 	}
 	if len(tools) == 2 {
 		diff := make([]float64, len(bugs))
@@ -68,10 +77,10 @@ func report(dir string, bugs []search.Bug, tools []string, other string, reps in
 }
 
 // verify replays the first failing seed of every detection.
-func verify(b build.Builder, dir string, bugs []search.Bug, reps int, budget float64) error {
+func verify(b build.Builder, dir string, bugs []search.Bug, reps int) error {
 	bad := 0
 	for _, bug := range bugs {
-		v := search.Judge(dir, bug, build.Sim, "after", reps, budget)
+		v := search.Judge(dir, bug, build.Sim, "after", reps)
 		if !v.Detected() {
 			continue
 		}
@@ -80,7 +89,7 @@ func verify(b build.Builder, dir string, bugs []search.Bug, reps int, budget flo
 			return err
 		}
 		f := v.Best
-		out, _, _ := search.Exec(bin, f.Seed, 1, 3)
+		out, _, _ := search.Exec(bin, f.Seed, 1)
 		ok := len(out) == 1 && out[0].Hash == f.Hash && out[0].Signature() == f.Signature
 		fmt.Printf("%s seed %d hash %s same=%v\n", bug.ID, f.Seed, f.Hash, ok)
 		if !ok {

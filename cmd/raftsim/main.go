@@ -8,7 +8,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"raftsim/build"
 	"raftsim/search"
@@ -47,10 +46,9 @@ func run(cmd string, args []string) error {
 	seed := fs.Uint64("seed", 1, "seed to replay")
 	logs := fs.Bool("log", false, "include raft's own log")
 	out := fs.String("out", "results/tuned", "directory for results")
-	budget := fs.Duration("budget", 120*time.Second, "CPU time per repetition")
+	seeds := fs.Int("seeds", 500, "seeds per repetition")
 	reps := fs.Int("reps", 5, "repetitions")
-	workers := fs.Int("workers", 4, "processes at a time")
-	procs := fs.Int("native-procs", 1, "GOMAXPROCS of the baseline")
+	workers := fs.Int("workers", 5, "processes at a time, at most 5")
 	control := fs.Bool("control", false, "compare the version before the fix with itself")
 	fs.Parse(args)
 	b := build.Builder{Root: root}
@@ -85,7 +83,7 @@ func run(cmd string, args []string) error {
 				}
 			}
 		}
-		return search.Run(search.Config{Root: root, Dir: dir, Budget: *budget, Workers: *workers, NativeProc: *procs}, jobs)
+		return search.Run(search.Config{Root: root, Dir: dir, Seeds: *seeds, Workers: *workers}, jobs)
 	case "report", "verify":
 		bugs, err := search.Load(root, *set)
 		if err != nil {
@@ -96,9 +94,9 @@ func run(cmd string, args []string) error {
 			other = "control"
 		}
 		if cmd == "verify" {
-			return verify(b, dir, bugs, *reps, budget.Seconds())
+			return verify(b, dir, bugs, *reps)
 		}
-		report(dir, bugs, strings.Split(*tool, ","), other, *reps, budget.Seconds())
+		report(dir, bugs, strings.Split(*tool, ","), other, *reps)
 		return nil
 	case "replay":
 		if *rev == "" {

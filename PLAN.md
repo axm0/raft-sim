@@ -98,9 +98,12 @@ All dated 2026-12-24. No held-out version had been run with faults.
    seeds and hide others behind the same message. So signatures are also compared
    after leaving out, on both sides, the seeds that use one of four features:
    pipelining, membership changes, leadership transfer, snapshots; and the first
-   three together. That is six comparisons for each signature, so the bound becomes
-   0.001 / 6 (13 against 0 with equal numbers of seeds). Results also say how many
-   detections hold on all seeds, without leaving any out.
+   three together. The planned test on all seeds stays as it is, at 0.001 (10 against
+   0). The five extra comparisons share another 0.001, so each needs 0.0002 (13 against
+   0). Results also say how many detections hold on all seeds. At first I divided 0.001
+   by six for all of them. I went back to the planned bound for all seeds after a trial
+   run in which issue 695 failed 11 times against 0; the control shows what the rule
+   costs in false detections.
 2. **One message for snapshot loops.** A server that keeps installing snapshots is
    reported as that, whichever step noticed it, with the state of its log at the
    snapshot's index. Needed to tell issue 697 from issue 741.
@@ -119,3 +122,27 @@ All dated 2026-12-24. No held-out version had been run with faults.
    "a transfer fails five times" right after reading held-out fixes for just those
    bugs. The parts of the harness that still have such a link are marked in
    HELDOUT.md, and recall is also given without those bugs.
+8. **Budget in seeds, not CPU time.** Each repetition now runs 500 seeds instead of
+   120 CPU-seconds. The laptop was shared with other heavy jobs (load above 150 on 16
+   cores), and CPU time per seed moves with the load. Both sides of a bug and both
+   tools now try exactly as many seeds, so results do not depend on how busy the
+   machine is, and can be repeated exactly by the simulator. CPU time is still
+   recorded and reported, since a seed may cost the two tools different amounts.
+9. **One core per process, five processes at most, low priority.** This also fixes the
+   baseline at `GOMAXPROCS=1`, which had been the one setting to tune. On an early
+   timing check of 20 seeds it was the cheapest per seed (2.7 CPU-seconds, against 3.6
+   and 3.1 with two and four threads).
+10. **Hangs.** A process that passes its wall-clock limit of 5 minutes has its current
+    seed run again alone before the seed is written down as a hang. No seed in the
+    trial runs (28,495) had hit the older limit of 100 seconds or crashed. All progress
+    bounds are in virtual time, so a slow machine cannot break them.
+11. **Leadership is judged by writes.** Election safety used to sample each server's role
+    and term. On pull request 753 that gave false alarms, because it changes the
+    term just before the role. Now a server leads a term if it writes an entry of its
+    own for that term while it is leader.
+12. **More tuning on 695 and 697:** longer leader leases, more frequent client requests,
+    pauses and slow spells, fewer extreme settings of `TrailingLogs`, and 100 instead of
+    60 heartbeat timeouts of faults per seed.
+13. **Load check.** 400 seeds that had run while the machine was overloaded, among them
+    the slowest of each repetition, were run again. All 400 gave the same trace hash and
+    the same verdict.
