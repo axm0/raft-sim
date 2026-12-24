@@ -5,6 +5,7 @@ package main
 import (
 	"io"
 	"net"
+	"reflect"
 	"time"
 
 	"github.com/hashicorp/raft"
@@ -38,13 +39,6 @@ func newRaft(inc *incarnation, conf *raft.Config, f raft.FSM, logs raft.LogStore
 		}
 	}
 	return raft.NewRaft(conf, f, logs, st, st, tr)
-}
-
-func (t *transport) AppendEntriesPipeline(id raft.ServerID, a raft.ServerAddress) (raft.AppendPipeline, error) {
-	if t.plan.noPipeline {
-		return nil, raft.ErrPipelineReplicationNotSupported
-	}
-	return t.NetworkTransport.AppendEntriesPipeline(id, a)
 }
 
 func apply(r *raft.Raft, data []byte, timeout time.Duration) raft.ApplyFuture {
@@ -86,5 +80,7 @@ func members(_ *node, r *raft.Raft) (voters, all map[string]bool, err error) {
 }
 
 func restore(r *raft.Raft, size int64, data io.Reader) error {
-	return r.Restore(&raft.SnapshotMeta{Version: raft.SnapshotVersionMax, Size: size}, data, 0)
+	// The parameter and result types changed over time.
+	meta := &raft.SnapshotMeta{Version: raft.SnapshotVersionMax, Size: size}
+	return optional(r, "Restore", reflect.ValueOf(meta), reflect.ValueOf(io.NopCloser(data)), reflect.ValueOf(time.Duration(0)))
 }

@@ -53,8 +53,8 @@ func TestReplay(t *testing.T) {
 // Each planted bug breaks one of Raft's rules. The matching checker must see it.
 func TestCheckersSeePlantedBugs(t *testing.T) {
 	for _, c := range []struct{ name, old, new, want string }{
-		{"minority quorum", "return voters/2 + 1", "return max(1, voters/2)", "election-safety"},
-		{"minority quorum", "return voters/2 + 1", "return max(1, voters/2)", "leader-completeness"},
+		{"minority quorum", "return voters/2 + 1", "return voters / 2", "election-safety"},
+		{"minority quorum", "return voters/2 + 1", "return voters / 2", "leader-completeness"},
 		{"conflicting entries kept", "if entry.Term != storeEntry.Term {", "if false && entry.Term != storeEntry.Term {", "state-machine-safety: divergence"},
 	} {
 		out, _, _ := search.Exec(builder(t, c.old, c.new), 1, 120, 2)

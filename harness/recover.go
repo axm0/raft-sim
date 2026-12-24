@@ -65,19 +65,21 @@ func (c *cluster) poll(bound time.Duration, f func() error) error {
 	}
 }
 
-// stuck reports a missed bound. It adds why, if a server keeps installing
-// snapshots without getting any further.
+// stuck reports a missed bound. If a server keeps installing snapshots without
+// getting any further, that is the failure, whichever step ran into it.
 func (c *cluster) stuck(what string, err error) bool {
-	if err != nil {
-		for _, n := range c.nodes {
-			if n.inc != nil && n.inc.loads.Load() >= 5 {
-				err = fmt.Errorf("%w; snapshot loop, %s", err, n.disk.atSnapshot())
-				break
-			}
-		}
-		c.check.report("progress", what+": "+generic(err.Error()), "%s: %v", what, err)
+	if err == nil {
+		return true
 	}
-	return err == nil
+	detail := what + ": " + generic(err.Error())
+	for _, n := range c.nodes {
+		if n.inc != nil && n.inc.loads.Load() >= 5 {
+			detail = "snapshot loop: " + n.disk.atSnapshot()
+			break
+		}
+	}
+	c.check.report("progress", detail, "%s: %v", what, err)
+	return false
 }
 
 // ask runs f on n and waits for the answer.

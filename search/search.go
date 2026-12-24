@@ -207,7 +207,8 @@ func Exec(bin string, from uint64, count, procs int) (out []Seed, cpu time.Durat
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, "-from", fmt.Sprint(from), "-count", fmt.Sprint(count))
-	cmd.Env = append(os.Environ(), fmt.Sprintf("GOMAXPROCS=%d", procs))
+	// Fewer garbage collections save about 15% of the CPU time of either tool.
+	cmd.Env = append(os.Environ(), "GOGC=400", fmt.Sprintf("GOMAXPROCS=%d", procs))
 	var errText strings.Builder
 	cmd.Stderr = &errText
 	pipe, err := cmd.StdoutPipe()

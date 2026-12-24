@@ -22,7 +22,7 @@ import (
 const upstream = "https://github.com/hashicorp/raft.git"
 
 // pulls are the open pull requests that fix issues 695, 696 and 697.
-var pulls = []string{"701", "708", "735"}
+var pulls = []string{"708", "735", "753"}
 
 // Mode selects who controls goroutine scheduling.
 type Mode string
@@ -147,10 +147,7 @@ func (b Builder) Build(rev string, mode Mode) (string, error) {
 	if err := writeFeatures(raft, main); err != nil {
 		return "", err
 	}
-	tags := string(mode)
-	if isV0(raft) {
-		tags += ",raftv0"
-	}
+	tags := string(mode) + apiTag(raft)
 	for _, d := range []string{raft, main} {
 		if _, err := run(d, "go", "mod", "tidy", "-e"); err != nil {
 			return "", err
@@ -206,10 +203,17 @@ func writeFeatures(raft, main string) error {
 	return os.WriteFile(filepath.Join(main, "features.go"), []byte(out+"}\n"), 0o644)
 }
 
-// isV0 reports whether a raft source tree is older than server IDs.
-func isV0(raft string) bool {
-	_, err := os.Stat(filepath.Join(raft, "configuration.go"))
-	return err != nil
+// apiTag returns the build tag for the part of the harness that fits this
+// version's API.
+func apiTag(raft string) string {
+	if _, err := os.Stat(filepath.Join(raft, "configuration.go")); err != nil {
+		return ",raftv0" // before server IDs
+	}
+	src, _ := os.ReadFile(filepath.Join(raft, "transport.go"))
+	if bytes.Contains(src, []byte("AppendEntriesPipeline(target ServerAddress)")) {
+		return ",raftaddr"
+	}
+	return ""
 }
 
 func glob(dir, pattern string) []string {

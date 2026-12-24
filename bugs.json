@@ -1,6 +1,6 @@
 [
   {"id": "695", "set": "tuned", "title": "Heartbeats handled off the main thread race with it",
-   "before": "54badfbf1b4133b294511b1f011ea441f16a2c0a", "after": "f246deb900cc0a7f131c888de6958b14592c94c7"},
+   "before": "dd4346dbb127604c840301273c1441db09728bad", "after": "fc2547ba4ace6d2fc83057ba5552f89b7cfd1532"},
   {"id": "696", "set": "tuned", "title": "Stuck leadership transfer blocks a later leadership",
    "before": "80648832372a6458fdecd505d87be1cf68161491", "after": "eb2344f92ff2395e45ca6e9c781039cecf0faad8"},
   {"id": "697", "set": "tuned", "title": "InstallSnapshot keeps conflicting entries",
@@ -17,8 +17,8 @@
    "before": "db07cbda2631afaa70644e49475c3e24378abe47", "after": "30f065a0484bebbe2cc8322f380e71a443e8fc05"},
   {"id": "441bd09", "set": "heldout", "title": "Vote compares last index even when the last term is newer",
    "before": "d9a0fd2172b53dcf8d99debdffb9a6efb962269a", "after": "441bd09a6a771e5bc7ee78cdea4427344f47844f"},
-  {"id": "538e56c", "set": "heldout", "title": "Last log index and term are read as two separate values (#84)",
-   "before": "2e665d4be2a5d4698d83f06012524e02bcabd104", "after": "538e56c5930a7836ee4540255fcf8d53bfbf6579"},
+  {"id": "4900743", "set": "heldout", "title": "Last log index and term are read as two separate values (#84)",
+   "before": "2e665d4be2a5d4698d83f06012524e02bcabd104", "after": "4900743c81334dd1a6af40369ff8bfff85b8e6d5"},
   {"id": "163a55f", "set": "heldout", "title": "Commit index is off by one in clusters of even size",
    "before": "259e54d3ce80b300171f2706cd54b7b40c33ce5e", "after": "163a55f55990b3c743462ddba70677c4a045aa40"},
   {"id": "0f31a01", "set": "heldout", "title": "AppendEntries truncates entries that do not conflict",

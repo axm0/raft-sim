@@ -1,7 +1,7 @@
 # Held-out bugs
 
 Chosen from the commit history alone. None of these versions had been built or
-run when this list was committed.
+run when this list was first committed. The one change since then is noted below.
 
 ## How the list was made
 
@@ -14,7 +14,9 @@ run when this list was committed.
    if I expect the simulator to miss them.
 
 "Before" is the parent of the fix, except for `585ec5b`, where three commits in a
-row make up one fix. Bugs that were fixed only in a branch are not in the list.
+row make up one fix, and
+`4900743`, the merge of a branch whose first commit (`538e56c`) was checked in with
+conflict markers and cannot be compiled. Bugs that were fixed only in a branch are not in the list.
 
 ## The set (34)
 
@@ -31,7 +33,7 @@ as" is a guess made in advance. A detection does not have to match it.
 | `32051c1` | 2016-01 | `b95f335` | Server refuses to vote while it remembers a leader (#74) |  | no leader |
 | `30f065a` | 2016-03 | `db07cbd` | Granting a vote does not reset the election timer |  | unstable, no leader |
 | `441bd09` | 2016-03 | `d9a0fd2` | Vote compares last index even when the last term is newer |  | leader completeness, no leader |
-| `538e56c` | 2016-02 | `2e665d4` | Last log index and term are read as two separate values (#84) |  | any safety check |
+| `4900743` | 2016-03 | `2e665d4` | Last log index and term are read as two separate values (#84) |  | any safety check |
 | `163a55f` | 2016-03 | `259e54d` | Commit index is off by one in clusters of even size |  | leader completeness, divergence, or no commit |
 | `0f31a01` | 2016-04 | `bf026d7` | AppendEntries truncates entries that do not conflict |  | leader completeness, divergence |
 | `7f565bb` | 2016-04 | `0f31a01` | Last log index is not updated when only some entries are new |  | any safety check |
