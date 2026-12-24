@@ -23,8 +23,11 @@ a few lines earlier.
 - Simulator: 10 of 2,500 seeds. `./bin/raftsim replay -set 695 -seed 254`
 - Without the simulator, on unmodified raft: `cd findings/restore-shutdown && go run .`
 
-Four searches of the project's issues and pull requests on 2026-12-24 did not show a
-report of it. It has not been reported from here.
+I found no issue for it and opened pull request
+[777](https://github.com/hashicorp/raft/pull/777), then closed it: open pull request
+[752](https://github.com/hashicorp/raft/pull/752), written for a different deadlock,
+already returns `ErrRaftShutdown` here. With 752 applied, the program above prints
+`restore: raft is already shutdown` instead of crashing (checked on 2026-12-24).
 
 ## Pull request 701 did not close issue 695
 
@@ -33,4 +36,5 @@ leader can still check that it leads, be deposed by a heartbeat on another
 goroutine, and then write waiting client entries under the new term. In trial runs
 before the freeze, log matching failed about as often with it as without (4 of
 1,593 seeds and 3 of 1,599). Pull request 753 handles such heartbeats on the main
-goroutine. With it, none of 2,500 seeds failed that way.
+goroutine. With it, none of 2,500 seeds failed that way. The trial runs with 701 are
+not in `results/`; the runs with 753 are.

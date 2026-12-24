@@ -140,7 +140,7 @@ func (b Builder) Build(rev string, mode Mode) (string, error) {
 	for _, f := range glob(main, "*_test.go") {
 		os.Remove(f)
 	}
-	mod := fmt.Sprintf("module raftharness\n\ngo 1.26\n\nrequire (\n\tgithub.com/hashicorp/raft v0.0.0\n\traftsim v0.0.0\n)\n\nreplace github.com/hashicorp/raft => ../raft\n\nreplace raftsim => %s\n", b.Root)
+	mod := fmt.Sprintf("module raftharness\n\ngo 1.26\n\nrequire (\n\tgithub.com/hashicorp/raft v0.0.0\n\traftsim v0.0.0\n)\n\nreplace github.com/hashicorp/raft => ../raft\n\nreplace raftsim => %q\n", b.Root)
 	if err := os.WriteFile(filepath.Join(main, "go.mod"), []byte(mod), 0o644); err != nil {
 		return "", err
 	}

@@ -182,5 +182,7 @@ the thresholds above:
 - Scheduler helps: **failed**. 6 against 5, interval of the difference +0 to +9 points.
 - Control: 0 of 34 for both tools.
 
-Since the tag, only the report changed: it now also counts and lists rate drops. That
-count was added after seeing the results, and is marked so in the README.
+Since the tag, the report changed: it now also counts and lists rate drops, and labels a
+bug "rate drop" rather than "weak" when both apply. Neither changes what counts as
+found. Both were added after seeing the results. `harness/go.mod` was also added, so that
+`go test ./...` skips that folder; the build replaces it, so the harness is the same.

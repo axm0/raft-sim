@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -123,7 +124,7 @@ func TestProgramKeepsItsMeaning(t *testing.T) {
 			t.Errorf("rewritten source still has %q", left)
 		}
 	}
-	write(t, dir, "go.mod", mod+"\nrequire raftsim v0.0.0\n\nreplace raftsim => "+root+"\n")
+	write(t, dir, "go.mod", mod+"\nrequire raftsim v0.0.0\n\nreplace raftsim => "+strconv.Quote(root)+"\n")
 	write(t, dir, "stub.go", `package main
 
 import "raftsim/detrt"

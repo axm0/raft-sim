@@ -1,18 +1,15 @@
 # raft-sim
 
-**Question.** [HashiCorp Raft](https://github.com/hashicorp/raft) is the library
-that Consul, Nomad and Vault use to keep several servers in agreement. In 2026 a
-commercial testing service [found three serious bugs in
-it](https://antithesis.com/blog/2026/finding-bugs-in-raft-implementations/). Can a
-free simulator on one laptop find those bugs, and does it also find real bugs it
-was never adjusted for?
+raft-sim runs [HashiCorp Raft](https://github.com/hashicorp/raft), the consensus library
+in Consul, Nomad and Vault, inside a simulator where one seed fixes every goroutine
+switch, message delay and crash, so a failure can be replayed.
 
-**Answer: partly.** It found two of the three bugs it was tuned on, but only 6 of 34
-older bugs it had not been tuned on. That is below the bar I had set in advance.
-Controlling the order of goroutines did not clearly help either: an ordinary Go
-build with the same faults found 5 of the same bugs.
+I tuned it on [three bugs found by Antithesis](https://antithesis.com/blog/2026/finding-bugs-in-raft-implementations/)
+and it finds two. Then I froze it and tried 34 older, fixed bugs. **It found 6.
+A baseline using Go's own scheduler found 5.** Both targets I had set in advance were
+missed: controlling the schedule gave exact replay, but no clear gain in bugs found.
 
-| | simulator | baseline: same faults, no scheduler |
+| | simulator | baseline: Go's own scheduler |
 |---|---|---|
 | Tuned bugs found (695, 696, 697) | 2 of 3 | 1 of 3 |
 | Held-out bugs found | **6 of 34** (18%, 95% interval 8% to 34%) | **5 of 34** (15%, 6% to 30%) |
@@ -47,14 +44,15 @@ server restarts. A normal test cannot repeat that luck. This one can.
   - or, once all faults have ended, the cluster does not recover within 60
     heartbeat timeouts (*progress*, `harness/recover.go`).
 
-**The baseline** is the same harness, faults, checkers and number of seeds, but with
-Go's own scheduler in charge. It runs inside `testing/synctest`, so it has virtual
+**The baseline** is the same harness, checkers, number of seeds, and network, disk and
+crash faults, but with Go's own scheduler in charge. It has no paused or slowed
+goroutines, because those need control of the scheduler. It runs inside `testing/synctest`, so it has virtual
 time too and is about as fast (0.14 CPU-seconds per seed, against 0.11). What it lacks
-is control over the order of goroutines, and replay.
+is control over the order of goroutines, those pauses, and replay.
 
 ## Rules fixed in advance
 
-[PLAN.md](PLAN.md) was committed before any search. It was changed during tuning, and
+[PLAN.md](PLAN.md) was committed before any tuning. It was changed during tuning, and
 every change is listed there with its reason. The fault mix was adjusted on
 issues 695, 696 and 697 only. Then the code was frozen (`git tag freeze`) and run
 on the bugs in [HELDOUT.md](HELDOUT.md), which lists every candidate from the
@@ -83,6 +81,10 @@ the same trace.
 | `e8ce96e` * | Candidate drops a transfer request | **12, 0** of 2,500 | 110 | **10, 0** (362) | request never answered |
 | `d68b78b` | Gaps in the leadership transfer | **13, 0** of 317 | 114 | 8, 0: too few † | log matching |
 
+Rows with fewer than 2,500 seeds hold only in a group of seeds that leaves out one
+feature (PLAN.md, item 1). Over all 2,500 seeds, log matching for `d68b78b` went from 105
+to 2, not to 0.
+
 † The baseline's best evidence was another kind of failure; see RESULTS.md.
 \* A part of the harness was made with this bug in mind; see HELDOUT.md. The other 28
 held-out bugs were missed by both tools. [RESULTS.md](RESULTS.md) has every row.
@@ -95,8 +97,8 @@ such significant drops, which I did only after seeing the results, adds 8 bugs f
 simulator and 11 for the baseline; in the control it adds 1 and 0. It does not make the
 simulator look better than the baseline.
 
-Failures on today's version of raft, among them a crash I found no report of, are in
-[FINDINGS.md](FINDINGS.md).
+Failures on the version of raft I tuned on, among them a crash when a server shuts down
+during a restore, are in [FINDINGS.md](FINDINGS.md).
 
 ## Try it
 
@@ -105,11 +107,11 @@ You need Go 1.26 or later and git. The first run downloads raft.
 ```sh
 go build -o bin/raftsim ./cmd/raftsim
 
-# Replay one seed. It prints every event up to the failure.
-./bin/raftsim replay -set 696 -seed 45
+# Replay one seed. It prints about 12,000 events; the last lines are the failure.
+./bin/raftsim replay -set 696 -seed 45 | tail -n 3
 
 # The same seed with the proposed fix, and with raft's own log.
-./bin/raftsim replay -set 696 -seed 45 -side after -log
+./bin/raftsim replay -set 696 -seed 45 -side after -log | tail -n 3
 ```
 
 To replay any other bug, give its id and seed: 695 seed 256, 696 seed 45, `7f565bb`
@@ -117,8 +119,10 @@ seed 9, `fe8cdcd` seed 21, `a65e906` seed 1, `6e41709` seed 179, `e8ce96e` seed 
 `d68b78b` seed 97. All eight gave the same trace hash when run again (`raftsim
 verify`). The baseline cannot replay, since Go's own scheduler is not repeatable.
 
-To repeat the whole experiment (about four hours with five processes; check out the
-tag `freeze` for the exact code that was used):
+Repeating the whole experiment takes about four hours with five processes. The simulator,
+harness and checks are the same as at the tag `freeze`. Later commits change only the
+report, the documents, path quoting in the build, and a `go.mod` that keeps `harness/`
+out of `go test`:
 
 ```sh
 go test ./...
@@ -139,14 +143,19 @@ go test ./...
   by mistake, without looking at the outcome (PLAN.md, item 15).
 - **"Missed" means missed within 2,500 seeds**, by a strict rule. It does not mean that a
   bug cannot be reached.
-- **A found bug is matched by its failure, not by its cause.** The failure stops with the
-  fix, but I did not trace every one of them to the changed lines.
+- **A found bug is matched by its failure, not by its cause.** In the seeds compared,
+  the failure stops with the fix, but I did not trace every one of them to the changed lines.
 - **The fixes for 695, 696 and 697 are open pull requests** (753, 708, 735). They are not
   official.
 - **The network, disks and state machine are models.** Real files, TCP and TLS are not
   tested. Disk writes are all or nothing.
 - **Exact replay holds for one Go version and one processor type.** I checked it on Go
   1.27 on Apple silicon only.
+- **Only synchronisation is a switch point.** Goroutines can switch at channels, locks,
+  atomics, timers and goroutine starts, not between ordinary reads and writes, so data
+  races on plain fields are out of reach. Raft and the harness are rewritten; raft's
+  dependencies are not.
+- **Each run stops at its first failure**, so a common bug can hide a rarer one.
 - **Older versions of raft** are compiled with today's Go, with small adaptations.
 
 ## What existed before
@@ -160,14 +169,15 @@ go test ./...
   as points where goroutines can switch, and issue 695 is a race between them.
 - [mangosim](https://github.com/escoza/mangosim) and
   [seedfall](https://github.com/kunalgoesbyken/seedfall) have run on
-  hashicorp/raft too. mangosim found issues 754 and 767.
+  hashicorp/raft too. mangosim also reproduces issue 695, and found 754 and 767.
 
 I read these projects but did not run faultline on hashicorp/raft, so I cannot say how
 well it would do. I wrote a separate runtime because of the atomics, and because
 versions back to 2015 have to be rewritten without changes by hand.
 
-So a simulator that finds bugs in this library is not new. The part I did not find
-elsewhere is the measurement: a frozen simulator, a list of historical bugs fixed
+So a simulator that finds bugs in this library is not new. go-dst-kit and
+mangosim also publish how often they catch planted bugs. The part I did not find
+elsewhere is the measurement on real ones: a frozen simulator, a list of historical bugs fixed
 in advance, both sides of every fix, and a baseline with the same budget.
 
 ## Licence
