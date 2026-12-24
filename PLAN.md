@@ -146,3 +146,10 @@ All dated 2026-12-24. No held-out version had been run with faults.
 13. **Load check.** 400 seeds that had run while the machine was overloaded, among them
     the slowest of each repetition, were run again. All 400 gave the same trace hash and
     the same verdict.
+14. **A fairer baseline.** `testing/synctest` stops virtual time while a goroutine waits for
+    a `sync.Mutex`, so when raft held a lock during a slow disk write the baseline's
+    process died and lost the seed. The baseline now builds raft with locks that
+    synctest understands (`nrt/sync`).
+15. **A slip.** While checking item 14, I ran 120 baseline seeds with faults on `4727bb8`, the
+    fixed side of a held-out bug. I looked only at the number of seeds finished and the
+    CPU time, and deleted the output unread. Nothing was changed after it.

@@ -41,8 +41,9 @@ var imports = map[string]string{
 type Options struct {
 	// Harness makes locks atomic sections; see package detrt/hsync.
 	Harness bool
-	// GoOnly rewrites only goroutine starts, to nrt.Go, which recovers panics.
-	// The baseline uses it; scheduling and time are left to the Go runtime.
+	// GoOnly rewrites only goroutine starts, to nrt.Go, which recovers panics,
+	// and locks, to nrt/sync. The baseline uses it; scheduling and time are left
+	// to the Go runtime.
 	GoOnly string
 	// Tags are the build tags used to select files.
 	Tags string
@@ -131,6 +132,11 @@ func (r *rewriter) file(f *ast.File) error {
 			}
 			return true
 		})
+		for _, im := range f.Imports {
+			if im.Path.Value == `"sync"` {
+				im.Path.Value = strconv.Quote(r.opt.GoOnly + "/sync")
+			}
+		}
 		if r.used {
 			astutil.AddNamedImport(r.fset, f, "detrt", r.opt.GoOnly)
 		}
