@@ -1,0 +1,7 @@
+package raft
+
+// ProbeState reads a server's role, term and commit index. The harness adds
+// this file to the raft package at build time.
+func ProbeState(r *Raft) (leader bool, term, commit uint64) {
+	return r.getState() == Leader, r.getCurrentTerm(), r.getCommitIndex()
+}
