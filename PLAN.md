@@ -153,3 +153,22 @@ All dated 2026-12-24. No held-out version had been run with faults.
 15. **A slip.** While checking item 14, I ran 120 baseline seeds with faults on `4727bb8`, the
     fixed side of a held-out bug. I looked only at the number of seeds finished and the
     CPU time, and deleted the output unread. Nothing was changed after it.
+
+## Tuning result, and the freeze
+
+With the settings above, 5 repetitions of 500 seeds (30,000 seeds over both sides
+and both tools, none lost):
+
+- 695: found by the simulator (17 of 2,500 seeds before, 0 after); not by the baseline.
+- 696: found by both (80 and 79 before, 0 after).
+- 697: missed by both, though only just by the simulator (9 before, 0 after; the rule
+  needs 10). A trial with slightly different weights had 13 against 0. The settings
+  were not changed again to rescue it.
+
+That is 2 of 3, so the work goes on. Replay was checked again on this version: 200
+seeds in three setups (one process; one process with a different garbage-collector
+setting; ten processes, last seeds first) gave the same hash, step count and verdict
+for every seed, and the full scheduling traces of three seeds were identical.
+
+The tag `freeze` marks this commit. The held-out run uses the same budget. The
+control runs the version before each fix against itself, with other seeds.
