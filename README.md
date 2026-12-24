@@ -47,21 +47,23 @@ server restarts. A normal test cannot repeat that luck. This one can.
   - or, once all faults have ended, the cluster does not recover within 60
     heartbeat timeouts (*progress*, `harness/recover.go`).
 
-**The baseline** is the same harness, faults, checkers and CPU budget, but with
+**The baseline** is the same harness, faults, checkers and number of seeds, but with
 Go's own scheduler in charge. It runs inside `testing/synctest`, so it has virtual
-time too and is about as fast (0.14 CPU-seconds per seed, against 0.11). What it lacks is control over the order of
-goroutines, and replay.
+time too and is about as fast (0.14 CPU-seconds per seed, against 0.11). What it lacks
+is control over the order of goroutines, and replay.
 
 ## Rules fixed in advance
 
-[PLAN.md](PLAN.md) was committed before any search. The fault mix was adjusted on
+[PLAN.md](PLAN.md) was committed before any search. It was changed during tuning, and
+every change is listed there with its reason. The fault mix was adjusted on
 issues 695, 696 and 697 only. Then the code was frozen (`git tag freeze`) and run
 on the bugs in [HELDOUT.md](HELDOUT.md), which lists every candidate from the
 project's history and why some were left out.
 
 A bug counts as found only if one kind of failure shows up in the version before
 the fix, never in the fixed version under the same budget, often enough that chance
-is a poor explanation (Fisher's exact test, p < 0.001), and its first seed replays to
+is a poor explanation (Fisher's exact test, p < 0.001 over all seeds, and stricter
+within groups of seeds), and its first seed replays to
 the same trace.
 
 ## Results
@@ -71,7 +73,7 @@ the same trace.
 
 | bug | what was wrong | simulator: failing before, after | seeds to first (median) | baseline | failure |
 |---|---|---|---|---|---|
-| 695 (tuned) | Heartbeats race with the main loop | **17, 0** of 2,500 | 113 | 3, 0: too few | log matching |
+| 695 (tuned) | Heartbeats race with the main loop | **17, 0** of 2,500 | 113 | 3, 0: too few † | log matching |
 | 696 (tuned) | Stuck leadership transfer blocks writes | **80, 0** of 2,500 | 23 | **79, 0** (33) | no commit after faults |
 | 697 (tuned) | Snapshot install keeps conflicting entries | 9, 0: too few, needs 10 | 179 | 6, 0: too few | endless snapshot loop |
 | `7f565bb` | Last log index goes stale | **353, 0** of 2,500 | 9 | **258, 0** of 1,759 (5) | panic: log not found |
@@ -79,8 +81,9 @@ the same trace.
 | `a65e906` * | User restore strands older commits | **467, 0** of 2,500 | 4 | **506, 0** (2) | request never answered |
 | `6e41709` * | Leader lease counts servers without a vote | **39, 0** of 2,500 | 26 | **49, 0** (29) | leader does not step down |
 | `e8ce96e` * | Candidate drops a transfer request | **12, 0** of 2,500 | 110 | **10, 0** (362) | request never answered |
-| `d68b78b` | Gaps in the leadership transfer | **13, 0** of 317 | 114 | 8, 0: too few | log matching |
+| `d68b78b` | Gaps in the leadership transfer | **13, 0** of 317 | 114 | 8, 0: too few † | log matching |
 
+† The baseline's best evidence was another kind of failure; see RESULTS.md.
 \* A part of the harness was made with this bug in mind; see HELDOUT.md. The other 28
 held-out bugs were missed by both tools. [RESULTS.md](RESULTS.md) has every row.
 
@@ -107,12 +110,12 @@ go build -o bin/raftsim ./cmd/raftsim
 
 # The same seed with the proposed fix, and with raft's own log.
 ./bin/raftsim replay -set 696 -seed 45 -side after -log
-
 ```
 
 To replay any other bug, give its id and seed: 695 seed 256, 696 seed 45, `7f565bb`
 seed 9, `fe8cdcd` seed 21, `a65e906` seed 1, `6e41709` seed 179, `e8ce96e` seed 449,
-`d68b78b` seed 97. All eight gave the same trace hash when run again (`raftsim verify`). The baseline has no seeds to replay, since Go's scheduler is not fixed.
+`d68b78b` seed 97. All eight gave the same trace hash when run again (`raftsim
+verify`). The baseline cannot replay, since Go's own scheduler is not repeatable.
 
 To repeat the whole experiment (about four hours with five processes; check out the
 tag `freeze` for the exact code that was used):
