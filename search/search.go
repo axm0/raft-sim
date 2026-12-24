@@ -112,8 +112,8 @@ type Config struct {
 }
 
 const (
-	batch   = 40                // seeds per process, which bounds memory
-	timeout = 100 * time.Second // wall-clock limit per process
+	batch   = 40              // seeds per process, which bounds memory
+	timeout = 5 * time.Minute // wall-clock limit per process, ample on a busy machine
 )
 
 // Run does every job whose result file does not exist yet.

@@ -21,6 +21,9 @@ import (
 
 const upstream = "https://github.com/hashicorp/raft.git"
 
+// pulls are the open pull requests that fix issues 695, 696 and 697.
+var pulls = []string{"701", "708", "735"}
+
 // Mode selects who controls goroutine scheduling.
 type Mode string
 
@@ -29,8 +32,14 @@ const (
 	Native Mode = "native"
 )
 
-// Builder holds the project directory that contains harness/ and detrt/.
-type Builder struct{ Root string }
+// Builder compiles the harness in the project directory Root, which contains
+// harness/ and detrt/.
+type Builder struct {
+	Root string
+	// Plant, when set, replaces the first string by the second in raft.go. Tests
+	// use it to check that the checkers notice a known bug.
+	Plant [2]string
+}
 
 func run(dir string, name string, args ...string) (string, error) {
 	cmd := exec.Command(name, args...)
@@ -51,6 +60,12 @@ func (b Builder) git(args ...string) (string, error) {
 	if _, err := os.Stat(repo); err != nil {
 		if _, err := run(b.Root, "git", "clone", "-q", "--bare", upstream, repo); err != nil {
 			return "", err
+		}
+		// Proposed fixes that were never merged live only in pull requests.
+		for _, pr := range pulls {
+			if _, err := run(repo, "git", "fetch", "-q", "origin", "refs/pull/"+pr+"/head:refs/pull/"+pr); err != nil {
+				return "", err
+			}
 		}
 	}
 	return run(repo, "git", args...)
@@ -99,6 +114,9 @@ func (b Builder) Build(rev string, mode Mode) (string, error) {
 		return "", err
 	}
 	name := fmt.Sprintf("%s-%s-%s", commit[:10], mode, print)
+	if b.Plant[0] != "" {
+		name += fmt.Sprintf("-%x", sha256.Sum256([]byte(b.Plant[0]+b.Plant[1])))[:7]
+	}
 	bin := filepath.Join(b.Root, "bin", name)
 	if _, err := os.Stat(bin); err == nil {
 		return bin, nil
@@ -110,6 +128,11 @@ func (b Builder) Build(rev string, mode Mode) (string, error) {
 	raft, main := filepath.Join(dir, "raft"), filepath.Join(dir, "main")
 	if err := b.checkout(commit, raft); err != nil {
 		return "", err
+	}
+	if b.Plant[0] != "" {
+		if err := b.plant(filepath.Join(raft, "raft.go")); err != nil {
+			return "", err
+		}
 	}
 	if err := os.CopyFS(main, os.DirFS(filepath.Join(b.Root, "harness"))); err != nil {
 		return "", err
@@ -150,6 +173,17 @@ func (b Builder) Build(rev string, mode Mode) (string, error) {
 		return "", err
 	}
 	return bin, nil
+}
+
+func (b Builder) plant(path string) error {
+	src, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	if !bytes.Contains(src, []byte(b.Plant[0])) {
+		return fmt.Errorf("nothing to replace in %s", path)
+	}
+	return os.WriteFile(path, bytes.Replace(src, []byte(b.Plant[0]), []byte(b.Plant[1]), 1), 0o644)
 }
 
 // optional lists parts of raft's API that came later. The harness uses one

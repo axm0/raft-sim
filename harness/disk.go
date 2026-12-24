@@ -282,3 +282,22 @@ func (d *disk) snapIndex() (index uint64) {
 	}
 	return index
 }
+
+// atSnapshot compares the log with the newest snapshot at the snapshot's index.
+func (d *disk) atSnapshot() string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	var last raft.SnapshotMeta
+	for _, sn := range d.snaps {
+		if newer(&sn.meta, &last) {
+			last = sn.meta
+		}
+	}
+	switch l := d.logs[last.Index]; {
+	case l == nil:
+		return "log entry missing"
+	case l.Term != last.Term:
+		return "log entry conflicts"
+	}
+	return "log entry agrees"
+}

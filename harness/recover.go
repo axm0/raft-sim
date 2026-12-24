@@ -65,13 +65,13 @@ func (c *cluster) poll(bound time.Duration, f func() error) error {
 	}
 }
 
-// stuck reports a missed bound. It tells a server that keeps installing
-// snapshots, a livelock, from one that does nothing.
+// stuck reports a missed bound. It adds why, if a server keeps installing
+// snapshots without getting any further.
 func (c *cluster) stuck(what string, err error) bool {
 	if err != nil {
 		for _, n := range c.nodes {
 			if n.inc != nil && n.inc.loads.Load() >= 5 {
-				err = fmt.Errorf("%w, snapshot loop", err)
+				err = fmt.Errorf("%w; snapshot loop, %s", err, n.disk.atSnapshot())
 				break
 			}
 		}
