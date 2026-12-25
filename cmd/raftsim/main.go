@@ -96,8 +96,7 @@ func run(cmd string, args []string) error {
 		if cmd == "verify" {
 			return verify(b, dir, bugs, *reps)
 		}
-		report(dir, bugs, strings.Split(*tool, ","), other, *reps)
-		return nil
+		return report(dir, bugs, strings.Split(*tool, ","), other, *reps)
 	case "replay":
 		if *rev == "" {
 			bugs, err := search.Load(root, *set)

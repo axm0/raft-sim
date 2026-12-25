@@ -9,8 +9,26 @@ import (
 	"raftsim/stats"
 )
 
-// report prints one table row per bug and tool, then recall with intervals.
-func report(dir string, bugs []search.Bug, tools []string, other string, reps int) {
+// report prints one table row per bug and tool, then recall with intervals. It
+// prints nothing and returns an error if any result is missing, because a bug
+// without results would count as missed.
+func report(dir string, bugs []search.Bug, tools []string, other string, reps int) error {
+	verdicts := map[string]search.Verdict{}
+	var missing []string
+	for _, bug := range bugs {
+		for _, tool := range tools {
+			v := search.Judge(dir, bug, build.Mode(tool), other, reps)
+			verdicts[bug.ID+" "+tool] = v
+			if v.Missing {
+				missing = append(missing, bug.ID+" "+tool)
+			}
+		}
+	}
+	if len(missing) > 0 {
+		return fmt.Errorf("%s has no complete results for %d of %d pairs of bug and tool, such as %s\n"+
+			"choose the folder with -out, for example -out results/heldout",
+			dir, len(missing), len(bugs)*len(tools), missing[0])
+	}
 	fmt.Println("| bug | tool | result | failing before | failing after | signature | group of seeds | reps that hit | median seeds to first | median CPU s to first | first seed |")
 	fmt.Println("|---|---|---|---|---|---|---|---|---|---|---|")
 	found := map[string][]float64{}
@@ -19,12 +37,10 @@ func report(dir string, bugs []search.Bug, tools []string, other string, reps in
 	plain := map[string][2]int{} // found and total, without hinted bugs
 	for _, bug := range bugs {
 		for _, tool := range tools {
-			v := search.Judge(dir, bug, build.Mode(tool), other, reps)
+			v := verdicts[bug.ID+" "+tool]
 			label, f := "missed", (*search.Finding)(nil)
 			hit := 0.0
 			switch {
-			case v.Missing:
-				label = "not built"
 			case v.Detected():
 				label, f, hit = "**found**", v.Best, 1
 				if v.AllSeeds {
@@ -81,6 +97,7 @@ func report(dir string, bugs []search.Bug, tools []string, other string, reps in
 		lo, hi := stats.Bootstrap(diff, 1)
 		fmt.Printf("only %s: %d; only %s: %d; recall difference 95%% interval %+.0f to %+.0f points\n", tools[0], a, tools[1], b, 100*lo, 100*hi)
 	}
+	return nil
 }
 
 // verify replays the first failing seed of every detection.
