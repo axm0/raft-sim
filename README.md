@@ -5,7 +5,7 @@ in Consul, Nomad and Vault, inside a simulator where one seed fixes every gorout
 switch, message delay and crash, so a failure can be replayed.
 
 I tuned it on [three bugs found by Antithesis](https://antithesis.com/blog/2026/finding-bugs-in-raft-implementations/)
-and it finds two. Then I froze it and tried 34 older, fixed bugs. **It found 6.
+and it finds two. Then I froze it and tried 34 older bugs, all known and fixed. **It found 6.
 A baseline using Go's own scheduler found 5.** Both targets I had set in advance were
 missed: controlling the schedule gave exact replay, but no clear gain in bugs found.
 
@@ -64,8 +64,10 @@ flowchart TB
   - two logs disagree about an entry (*log matching*),
   - a new leader lacks a committed entry (*leader completeness*),
   - two servers apply different commands, or one goes back (*state-machine safety*),
+  - raft panics,
   - or, once all faults have ended, the cluster does not recover within 60
-    heartbeat timeouts (*progress*, `harness/recover.go`).
+    heartbeat timeouts, a request never gets an answer, or a leader that is cut off
+    from its majority does not step down (*progress*, `harness/recover.go`).
 
 **The baseline** is the same harness, checkers, number of seeds, and network, disk and
 crash faults, but with Go's own scheduler in charge. It has no paused or slowed
@@ -79,7 +81,7 @@ is control over the order of goroutines, those pauses, and replay.
 ./demo.sh
 ```
 
-You need Go 1.26 or later and git. The first run downloads and compiles raft, which takes
+You need macOS or Linux, Go 1.26 or later, and git. The first run downloads and compiles raft, which takes
 a minute or two. After that it takes about a second. The output:
 
 ```text
@@ -141,17 +143,31 @@ Rows with fewer than 2,500 seeds hold only in a group of seeds that leaves out o
 feature (PLAN.md, item 1). Over all 2,500 seeds, log matching for `d68b78b` went from 105
 to 2, not to 0.
 
+`d68b78b` is the only held-out bug that the simulator found and the baseline did not, and it was
+found through the race of issue 695, which I had tuned on. The fix has two halves. Only one
+matters here: after a transfer, the leader refuses writes until it stops leading, and that
+closes most of the window for the race. With only that half, 2 of 2,500 seeds still fail
+this way; with only the other half, 113 do.
+
 † The baseline's best evidence was another kind of failure; see RESULTS.md.
 \* A part of the harness was made with this bug in mind; see HELDOUT.md. The other 28
 held-out bugs were missed by both tools. [RESULTS.md](RESULTS.md) has every row.
 
 **Why so many misses?** One reason is the rule, and one is the library. Many versions
-have other bugs that fail in the same way, so a failure that a fix makes much rarer
-still turns up after it, and the rule then says "missed". For `6b4e320`, for example,
-38 of 2,500 seeds ended without a leader before the fix, and 2 after it. Counting
+have other bugs that fail in the same way, and the harness causes some failures itself
+([Limits](#limits)). So a failure that a fix makes much rarer still turns up after it, and
+the rule then says "missed". For `6b4e320`, for example, 38 of 2,500 seeds accepted a
+write after the faults and then had no leader while the other servers caught up. After
+the fix, 2 did. (This page used to say that 38 and 2 seeds "ended without a leader". That
+was wrong: over every kind of failure without a leader, it is 194 and 148.) Counting
 such significant drops, which I did only after seeing the results, adds 8 bugs for the
 simulator and 11 for the baseline; in the control it adds 1 and 0. It does not make the
 simulator look better than the baseline.
+
+**One kind of failure does depend on the scheduler.** Before the fix `d68b78b`, two logs
+disagreed in 105 of 2,500 seeds in the simulator and in 1 with the baseline. For issue 695
+it was 17 and 0. I counted this only after seeing the results, and it is mostly one race,
+that of issue 695.
 
 Failures on the version of raft I tuned on, among them a crash when a server shuts down
 during a restore, are in [FINDINGS.md](FINDINGS.md).
@@ -175,8 +191,9 @@ verify`). The baseline cannot replay, since Go's own scheduler is not repeatable
 
 Repeating the whole experiment takes about four hours with five processes. The simulator,
 harness and checks are the same as at the tag `freeze`. Later commits change only the
-report, the documents, path quoting in the build, and a `go.mod` that keeps `harness/`
-out of `go test`, and add the demo and the CI workflow:
+report, the documents, the tests, path quoting in the build, how the build downloads raft,
+and a `go.mod` that keeps `harness/` out of `go test`, and add the demo and the CI workflow.
+The tests need up to about 2.5 GB of memory:
 
 ```sh
 go test ./...
@@ -199,6 +216,14 @@ go test ./...
   bug cannot be reached.
 - **A found bug is matched by its failure, not by its cause.** In the seeds compared,
   the failure stops with the fix, but I did not trace every one of them to the changed lines.
+- **Some failures come from the harness, not from raft.** If a server is still shutting
+  down when the faults end, the harness never starts it again, and the run usually fails
+  with "a member lags" (`raftsim replay -set 695 -seed 181`). A server was left down like this
+  in 1,402 of 33,215 runs that failed to make progress, not counting runs that failed only
+  in the final shutdown. Some seeds also ask for
+  more writes than the simulated disks can take: with all faults off, 49 of 2,000 seeds on
+  upstream `dd4346d` still fail. Both sides of a fix
+  run the same harness.
 - **The fixes for 695, 696 and 697 are open pull requests** (753, 708, 735). They are not
   official.
 - **The network, disks and state machine are models.** Real files, TCP and TLS are not

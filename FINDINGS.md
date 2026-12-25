@@ -3,7 +3,8 @@
 On upstream `dd4346d`, about 30% of seeds fail. From logs and stacks of a few seeds
 each, most of these failures look like issues that are already open (472, 612, 635,
 695, 696, 697, 741, 767). I matched them by hand and did not check every seed.
-Two results are not of that kind.
+Some come from the harness itself; see [Limits](README.md#limits) in the README.
+Two results are neither.
 
 ## Shutdown during a user restore crashes the process
 
