@@ -4,10 +4,40 @@ raft-sim runs [HashiCorp Raft](https://github.com/hashicorp/raft), the consensus
 in Consul, Nomad and Vault, inside a simulator where one seed fixes every goroutine
 switch, message delay and crash, so a failure can be replayed.
 
+```sh
+./demo.sh
+```
+
+```text
+1. Seed 45, on raft before the fix
+   21.3 s of virtual time: all faults end
+   33.3 s: FAILURE, no commit after faults: leadership transfer in progress
+   steps 809684, hash dcb78e26dac1b90d
+
+2. The same seed again, in a new process
+   steps 809684, hash dcb78e26dac1b90d
+   same failure, same hash
+
+3. The same seed with the proposed fix (hashicorp/raft pull request 708)
+   steps 785625, hash a723394e4814f9e2
+   no failure
+```
+
+You need macOS or Linux, Go 1.26 or later, and git. The first run downloads and compiles raft, which takes
+a minute or two. After that it takes about a second.
+
+The replay is also exact on another platform. I ran 31,000 seeds from Apple silicon again on Linux
+x86-64, and each one gave the same hash and the same failure, or none ([Limits](#limits)).
+
+On 34 older bugs that it was not tuned on, all known and fixed, the simulator found 6 and a baseline
+using Go's own scheduler found 5, so controlling the schedule gave no clear gain in bugs found
+([score and missed targets](#score)).
+
+## Score
+
 I tuned it on [three bugs found by Antithesis](https://antithesis.com/blog/2026/finding-bugs-in-raft-implementations/)
-and it finds two. Then I froze it and tried 34 older bugs, all known and fixed. **It found 6.
-A baseline using Go's own scheduler found 5.** Both targets I had set in advance were
-missed: controlling the schedule gave exact replay, but no clear gain in bugs found.
+and it finds two. Then I froze it and tried the 34 older bugs. **Both targets I had set in advance
+were missed.**
 
 | | simulator | baseline: Go's own scheduler |
 |---|---|---|
@@ -76,29 +106,7 @@ goroutines, because those need control of the scheduler. It runs inside `testing
 time too and is about as fast (0.14 CPU-seconds per seed, against 0.11). What it lacks
 is control over the order of goroutines, those pauses, and replay.
 
-## See one failure and its replay
-
-```sh
-./demo.sh
-```
-
-You need macOS or Linux, Go 1.26 or later, and git. The first run downloads and compiles raft, which takes
-a minute or two. After that it takes about a second. The output:
-
-```text
-1. Seed 45, on raft before the fix
-   21.3 s of virtual time: all faults end
-   33.3 s: FAILURE, no commit after faults: leadership transfer in progress
-   steps 809684, hash dcb78e26dac1b90d
-
-2. The same seed again, in a new process
-   steps 809684, hash dcb78e26dac1b90d
-   same failure, same hash
-
-3. The same seed with the proposed fix (hashicorp/raft pull request 708)
-   steps 785625, hash a723394e4814f9e2
-   no failure
-```
+## The failure in the demo
 
 This is [issue 696](https://github.com/hashicorp/raft/issues/696). A leader starts to hand
 its role to another server and loses the role before that ends. The goroutine that does the
