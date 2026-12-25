@@ -144,10 +144,14 @@ feature (PLAN.md, item 1). Over all 2,500 seeds, log matching for `d68b78b` went
 to 2, not to 0.
 
 `d68b78b` is the only held-out bug that the simulator found and the baseline did not, and it was
-found through the race of issue 695, which I had tuned on. The fix has two halves. Only one
-matters here: after a transfer, the leader refuses writes until it stops leading, and that
-closes most of the window for the race. With only that half, 2 of 2,500 seeds still fail
-this way; with only the other half, 113 do.
+found through the race of issue 695, which I had tuned on. I followed one of the 13 seeds, 97,
+step by step. A heartbeat on another goroutine takes the lead and the old term away from a
+server. Its main goroutine then still writes 51 waiting client entries, under the new
+leader's term.
+
+The fix has two halves. Only one matters here: after a transfer, the leader refuses writes
+until it stops leading, and that closes most of the window for the race. With only that half,
+2 of 2,500 seeds still fail this way; with only the other half, 113 do.
 
 † The baseline's best evidence was another kind of failure; see RESULTS.md.
 \* A part of the harness was made with this bug in mind; see HELDOUT.md. The other 28
@@ -192,8 +196,9 @@ verify`). The baseline cannot replay, since Go's own scheduler is not repeatable
 Repeating the whole experiment takes about four hours with five processes. The simulator,
 harness and checks are the same as at the tag `freeze`. Later commits change only the
 report, the documents, the tests, path quoting in the build, how the build downloads raft,
-and a `go.mod` that keeps `harness/` out of `go test`, and add the demo and the CI workflow.
-The tests need up to about 2.5 GB of memory:
+and a `go.mod` that keeps `harness/` out of `go test`, and add the demo, the CI workflow and
+the small program in `findings/`.
+The tests need up to about 2.7 GB of memory:
 
 ```sh
 go test ./...
@@ -220,10 +225,13 @@ go test ./...
   down when the faults end, the harness never starts it again, and the run usually fails
   with "a member lags" (`raftsim replay -set 695 -seed 181`). A server was left down like this
   in 1,402 of 33,215 runs that failed to make progress, not counting runs that failed only
-  in the final shutdown. Some seeds also ask for
-  more writes than the simulated disks can take: with all faults off, 49 of 2,000 seeds on
-  upstream `dd4346d` still fail. Both sides of a fix
-  run the same harness.
+  in the final shutdown. When I leave those 1,402 out and judge again, the simulator finds the
+  same bugs, 2 of 3 and 6 of 34. The softer count of significant drops goes from 8 to 9. I
+  could not do this for the baseline, because its runs cannot be repeated.
+
+  Some seeds also ask for more writes than the simulated disks can take. With all faults off,
+  49 of 2,000 seeds on upstream `dd4346d` still fail. All 49 pass when each client writes
+  every 60 ms on average and not every 5 ms. Both sides of a fix run the same harness.
 - **The fixes for 695, 696 and 697 are open pull requests** (753, 708, 735). They are not
   official.
 - **The network, disks and state machine are models.** Real files, TCP and TLS are not
