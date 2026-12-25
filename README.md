@@ -27,6 +27,29 @@ missed: controlling the schedule gave exact replay, but no clear gain in bugs fo
 Bugs in Raft need bad luck: a message arrives late while a disk is slow and a
 server restarts. A normal test cannot repeat that luck. This one can.
 
+```mermaid
+flowchart TB
+    seed(["Seed"])
+    src["Raft's source<br/>at one commit"]
+    plan["Plan<br/>settings, requests, faults<br/>(harness/plan.go)"]
+    sched["Scheduler and<br/>virtual clock<br/>(detrt/)"]
+    raft["Raft servers<br/>rewritten to run<br/>on the scheduler"]
+    world["Simulated network<br/>and disks<br/>(harness/net.go, disk.go)"]
+    check["Checkers<br/>safety and progress<br/>(harness/check.go, recover.go)"]
+    out["Failure or none,<br/>and a trace hash"]
+    seed --> sched
+    seed --> plan
+    src -- "rewrite/" --> raft
+    sched -- "picks who runs next" --> raft
+    plan -- "requests,<br/>crashes" --> raft
+    plan -- "cuts, delays,<br/>disk errors" --> world
+    raft <-- "messages,<br/>log writes" --> world
+    raft -- "applied commands" --> check
+    world -- "log writes" --> check
+    check --> out
+    out -. "replay: same seed,<br/>same hash" .-> seed
+```
+
 - **One seed fixes everything.** Raft's source is downloaded and rewritten so that
   each goroutine, channel, lock, atomic, timer and random number goes through a
   small scheduler (`detrt/`). It runs one goroutine at a time and picks the next
@@ -49,6 +72,39 @@ crash faults, but with Go's own scheduler in charge. It has no paused or slowed
 goroutines, because those need control of the scheduler. It runs inside `testing/synctest`, so it has virtual
 time too and is about as fast (0.14 CPU-seconds per seed, against 0.11). What it lacks
 is control over the order of goroutines, those pauses, and replay.
+
+## See one failure and its replay
+
+```sh
+./demo.sh
+```
+
+You need Go 1.26 or later and git. The first run downloads and compiles raft, which takes
+a minute or two. After that it takes about a second. The output:
+
+```text
+1. Seed 45, on raft before the fix
+   21.3 s of virtual time: all faults end
+   33.3 s: FAILURE, no commit after faults: leadership transfer in progress
+   steps 809684, hash dcb78e26dac1b90d
+
+2. The same seed again, in a new process
+   steps 809684, hash dcb78e26dac1b90d
+   same failure, same hash
+
+3. The same seed with the proposed fix (hashicorp/raft pull request 708)
+   steps 785625, hash a723394e4814f9e2
+   no failure
+```
+
+This is [issue 696](https://github.com/hashicorp/raft/issues/696). A leader starts to hand
+its role to another server and loses the role before that ends. The goroutine that does the
+hand-over stays blocked, so the "transfer in progress" flag stays set. When the same server
+leads again, it refuses every write, although all faults are over. The hash covers every
+scheduling decision and every event, so an equal hash means that the replay took the same path.
+
+One seed that passes does not prove a fix. For that, look at the 2,500 seeds in the
+[results](#results): 80 fail before this fix and none after it.
 
 ## Rules fixed in advance
 
@@ -102,8 +158,6 @@ during a restore, are in [FINDINGS.md](FINDINGS.md).
 
 ## Try it
 
-You need Go 1.26 or later and git. The first run downloads raft.
-
 ```sh
 go build -o bin/raftsim ./cmd/raftsim
 
@@ -122,7 +176,7 @@ verify`). The baseline cannot replay, since Go's own scheduler is not repeatable
 Repeating the whole experiment takes about four hours with five processes. The simulator,
 harness and checks are the same as at the tag `freeze`. Later commits change only the
 report, the documents, path quoting in the build, and a `go.mod` that keeps `harness/`
-out of `go test`:
+out of `go test`, and add the demo and the CI workflow:
 
 ```sh
 go test ./...
@@ -149,8 +203,22 @@ go test ./...
   official.
 - **The network, disks and state machine are models.** Real files, TCP and TLS are not
   tested. Disk writes are all or nothing.
-- **Exact replay holds for one Go version and one processor type.** I checked it on Go
-  1.27 on Apple silicon only.
+- **Exact replay is checked on a few platforms, not guaranteed on all.** The results come
+  from Go 1.27 on Apple silicon. I ran some of their seeds again elsewhere, and each one gave
+  the same hash and the same failure, or none:
+
+  | platform | Go | seeds run again |
+  |---|---|---|
+  | a second Apple silicon Mac | 1.27.5 | 3,000 |
+  | Linux on x86-64 | 1.27.5 | 31,000, from all 37 bugs |
+  | Linux on x86-64 | 1.26.0 | 1,500 |
+  | Linux on ARM64, emulated with QEMU | 1.27.5 | 500 |
+
+  The eight found bugs also replay on each of them. Another Go version or processor could still
+  differ. Go's `math.Log`, which sets some rare long delays, is one risk: its last bit is not
+  always the same on ARM and x86. In my test that was lost when the delay was rounded to
+  nanoseconds. CI replays the eight bugs on Linux x86-64, Linux ARM64 and macOS, and fails if a
+  hash changes.
 - **Only synchronisation is a switch point.** Goroutines can switch at channels, locks,
   atomics, timers and goroutine starts, not between ordinary reads and writes, so data
   races on plain fields are out of reach. Raft and the harness are rewritten; raft's
