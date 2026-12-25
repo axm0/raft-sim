@@ -2,36 +2,24 @@
 
 raft-sim runs [HashiCorp Raft](https://github.com/hashicorp/raft), the consensus library
 in Consul, Nomad and Vault, inside a simulator where one seed fixes every goroutine
-switch, message delay and crash, so a failure can be replayed.
-
-```sh
-./demo.sh
-```
+switch, message delay and crash, so a failure can be replayed. `./demo.sh` shows
+that on a known bug (output shortened):
 
 ```text
 1. Seed 45, on raft before the fix
-   21.3 s of virtual time: all faults end
    33.3 s: FAILURE, no commit after faults: leadership transfer in progress
    steps 809684, hash dcb78e26dac1b90d
-
 2. The same seed again, in a new process
    steps 809684, hash dcb78e26dac1b90d
-   same failure, same hash
-
 3. The same seed with the proposed fix (hashicorp/raft pull request 708)
-   steps 785625, hash a723394e4814f9e2
    no failure
 ```
 
-You need macOS or Linux, Go 1.26 or later, and git. The first run downloads and compiles raft, which takes
-a minute or two. After that it takes about a second.
-
-The replay is also exact on another platform. I ran 31,000 seeds from Apple silicon again on Linux
-x86-64, and each one gave the same hash and the same failure, or none ([Limits](#limits)).
+The hash covers the whole path of a run. `results/` has one for each of the simulator's 270,000 seeds,
+and CI replays eight of them, one for each bug it found, on Linux x86-64, Linux ARM64 and macOS.
 
 On 34 older bugs that it was not tuned on, all known and fixed, the simulator found 6 and a baseline
-using Go's own scheduler found 5, so controlling the schedule gave no clear gain in bugs found
-([score and missed targets](#score)).
+using Go's own scheduler found 5, so controlling the schedule gave no clear gain in bugs found.
 
 ## Score
 
@@ -52,6 +40,12 @@ were missed.**
   25%. **Failed** (8%).
 - Pass mark for "the scheduler helps": interval of the difference above zero.
   **Failed** (+0 to +9 points).
+
+**Why write this if Go's scheduler finds nearly as many bugs?** For replay: the baseline can hit a
+failure but cannot replay it, and here one seed brings it back step by step. It also reaches one
+kind of failure that the baseline almost never does: before the fix `d68b78b`, two logs disagreed in
+105 of 2,500 seeds, against 1. That is mostly one race, and I counted it only after seeing the
+[results](#results). To find bugs without replay, the baseline does about as well.
 
 ## How it works
 
@@ -107,6 +101,9 @@ time too and is about as fast (0.14 CPU-seconds per seed, against 0.11). What it
 is control over the order of goroutines, those pauses, and replay.
 
 ## The failure in the demo
+
+The demo needs macOS or Linux, Go 1.26 or later, and git. The first run downloads and compiles
+raft, which takes a minute or two. After that it takes about a second.
 
 This is [issue 696](https://github.com/hashicorp/raft/issues/696). A leader starts to hand
 its role to another server and loses the role before that ends. The goroutine that does the
@@ -206,9 +203,9 @@ verify`). The baseline cannot replay, since Go's own scheduler is not repeatable
 
 Repeating the whole experiment takes about four hours with five processes. The simulator,
 harness and checks are the same as at the tag `freeze`. Later commits change only the
-report, the documents, the tests, path quoting in the build, how the build downloads raft,
-and a `go.mod` that keeps `harness/` out of `go test`, and add the demo, the CI workflow and
-the small program in `findings/`.
+report, how `verify` treats missing results, the documents, the tests, path quoting in the
+build, how the build downloads raft, and a `go.mod` that keeps `harness/` out of `go test`,
+and add the demo, the CI workflow and the small program in `findings/`.
 The tests need up to about 2.8 GB of memory:
 
 ```sh

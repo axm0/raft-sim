@@ -9,25 +9,34 @@ import (
 	"raftsim/stats"
 )
 
-// report prints one table row per bug and tool, then recall with intervals. It
-// prints nothing and returns an error if any result is missing, because a bug
-// without results would count as missed.
-func report(dir string, bugs []search.Bug, tools []string, other string, reps int) error {
+// judge judges every pair of bug and tool, by "bug tool". It returns an error if
+// any result is missing, because a bug without results would count as missed.
+func judge(dir string, bugs []search.Bug, tools []string, other string, reps int) (map[string]search.Verdict, error) {
 	verdicts := map[string]search.Verdict{}
 	var missing []string
 	for _, bug := range bugs {
 		for _, tool := range tools {
 			v := search.Judge(dir, bug, build.Mode(tool), other, reps)
 			verdicts[bug.ID+" "+tool] = v
-			if v.Missing {
+			if v.Missing || v.Seeds[0] == 0 || v.Seeds[1] == 0 {
 				missing = append(missing, bug.ID+" "+tool)
 			}
 		}
 	}
 	if len(missing) > 0 {
-		return fmt.Errorf("%s has no complete results for %d of %d pairs of bug and tool, such as %s\n"+
+		return nil, fmt.Errorf("%s has no complete results for %d of %d pairs of bug and tool, such as %s\n"+
 			"choose the folder with -out, for example -out results/heldout",
 			dir, len(missing), len(bugs)*len(tools), missing[0])
+	}
+	return verdicts, nil
+}
+
+// report prints one table row per bug and tool, then recall with intervals. It
+// prints nothing if any result is missing.
+func report(dir string, bugs []search.Bug, tools []string, other string, reps int) error {
+	verdicts, err := judge(dir, bugs, tools, other, reps)
+	if err != nil {
+		return err
 	}
 	fmt.Println("| bug | tool | result | failing before | failing after | signature | group of seeds | reps that hit | median seeds to first | median CPU s to first | first seed |")
 	fmt.Println("|---|---|---|---|---|---|---|---|---|---|---|")
@@ -100,11 +109,16 @@ func report(dir string, bugs []search.Bug, tools []string, other string, reps in
 	return nil
 }
 
-// verify replays the first failing seed of every detection.
+// verify replays the first failing seed of every detection. It replays nothing
+// if any result is missing.
 func verify(b build.Builder, dir string, bugs []search.Bug, reps int) error {
+	verdicts, err := judge(dir, bugs, []string{string(build.Sim)}, "after", reps)
+	if err != nil {
+		return err
+	}
 	bad := 0
 	for _, bug := range bugs {
-		v := search.Judge(dir, bug, build.Sim, "after", reps)
+		v := verdicts[bug.ID+" "+string(build.Sim)]
 		if !v.Detected() {
 			continue
 		}
