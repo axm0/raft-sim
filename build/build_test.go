@@ -26,14 +26,27 @@ func builder(t *testing.T, old, new string) string {
 	return bin
 }
 
+// seeds runs seeds 1 to count, ten per process. A process keeps its finished
+// clusters in memory, so many seeds in one process need gigabytes.
+func seeds(t *testing.T, bin string, count int) []search.Seed {
+	t.Helper()
+	const batch = 10
+	var out []search.Seed
+	for done := 0; done < count; done += batch {
+		part, _, fault := search.Exec(bin, uint64(done+1), batch)
+		if fault != "" || len(part) != batch {
+			t.Fatalf("%d of %d seeds from %d, fault %q", len(part), batch, done+1, fault)
+		}
+		out = append(out, part...)
+	}
+	return out
+}
+
 // A seed must give the same trace in another process, wherever in the process it
 // runs.
 func TestReplay(t *testing.T) {
 	bin := builder(t, "", "")
-	all, _, fault := search.Exec(bin, 1, 40)
-	if fault != "" || len(all) != 40 {
-		t.Fatalf("%d seeds, fault %q", len(all), fault)
-	}
+	all := seeds(t, bin, 40)
 	hashes := map[string]bool{}
 	for _, s := range all {
 		hashes[s.Hash] = true
@@ -57,7 +70,7 @@ func TestCheckersSeePlantedBugs(t *testing.T) {
 		{"minority quorum", "return voters/2 + 1", "return voters / 2", "leader-completeness"},
 		{"conflicting entries kept", "if entry.Term != storeEntry.Term {", "if false && entry.Term != storeEntry.Term {", "state-machine-safety: divergence"},
 	} {
-		out, _, _ := search.Exec(builder(t, c.old, c.new), 1, 120)
+		out := seeds(t, builder(t, c.old, c.new), 120)
 		n := 0
 		for _, s := range out {
 			if s.Signature() == c.want {
