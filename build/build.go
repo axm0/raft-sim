@@ -21,9 +21,6 @@ import (
 
 const upstream = "https://github.com/hashicorp/raft.git"
 
-// pulls are the open pull requests that fix issues 695, 696 and 697.
-var pulls = []string{"708", "735", "753"}
-
 // Mode selects who controls goroutine scheduling.
 type Mode string
 
@@ -61,19 +58,22 @@ func (b Builder) git(args ...string) (string, error) {
 		if _, err := run(b.Root, "git", "clone", "-q", "--bare", upstream, repo); err != nil {
 			return "", err
 		}
-		// Proposed fixes that were never merged live only in pull requests.
-		for _, pr := range pulls {
-			if _, err := run(repo, "git", "fetch", "-q", "origin", "refs/pull/"+pr+"/head:refs/pull/"+pr); err != nil {
-				return "", err
-			}
-		}
 	}
 	return run(repo, "git", args...)
 }
 
-// Resolve turns any git revision into a full commit id.
+// Resolve turns any git revision into a full commit id. It downloads a commit
+// that the clone lacks. The fixes for 695, 696 and 697 always need that, since
+// they are only in pull requests. Asking for the commit and not for the pull
+// request still works when the pull request has changed.
 func (b Builder) Resolve(rev string) (string, error) {
-	out, err := b.git("rev-parse", rev+"^{commit}")
+	out, err := b.git("rev-parse", "--verify", "-q", rev+"^{commit}")
+	if err != nil {
+		if _, err := b.git("fetch", "-q", upstream, rev); err != nil {
+			return "", fmt.Errorf("cannot find raft commit %s: %w", rev, err)
+		}
+		out, err = b.git("rev-parse", "--verify", rev+"^{commit}")
+	}
 	return strings.TrimSpace(out), err
 }
 
