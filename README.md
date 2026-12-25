@@ -14,6 +14,7 @@ missed: controlling the schedule gave exact replay, but no clear gain in bugs fo
 | Tuned bugs found (695, 696, 697) | 2 of 3 | 1 of 3 |
 | Held-out bugs found | **6 of 34** (18%, 95% interval 8% to 34%) | **5 of 34** (15%, 6% to 30%) |
 | without the 8 bugs that a part of the harness was made for | 3 of 26 (12%, 4% to 29%) | 2 of 26 (8%, 2% to 24%) |
+| without 2 bugs that my own rule should have left out ([Limits](#limits)) | 5 of 32 (16%, 7% to 32%) | 4 of 32 (13%, 5% to 28%) |
 | Same test with nothing to find (control) | 0 of 34 | 0 of 34 |
 | Same seed gives the same run | yes | no |
 
@@ -64,7 +65,7 @@ flowchart TB
   - two logs disagree about an entry (*log matching*),
   - a new leader lacks a committed entry (*leader completeness*),
   - two servers apply different commands, or one goes back (*state-machine safety*),
-  - raft panics,
+  - raft panics, unless a simulated disk error came first (raft panics on purpose then),
   - or, once all faults have ended, the cluster does not recover within 60
     heartbeat timeouts, a request never gets an answer, or a leader that is cut off
     from its majority does not step down (*progress*, `harness/recover.go`).
@@ -132,7 +133,7 @@ the same trace.
 | 695 (tuned) | Heartbeats race with the main loop | **17, 0** of 2,500 | 113 | 3, 0: too few † | log matching |
 | 696 (tuned) | Stuck leadership transfer blocks writes | **80, 0** of 2,500 | 23 | **79, 0** (33) | no commit after faults |
 | 697 (tuned) | Snapshot install keeps conflicting entries | 9, 0: too few, needs 10 | 179 | 6, 0: too few | endless snapshot loop |
-| `7f565bb` | Last log index goes stale | **353, 0** of 2,500 | 9 | **258, 0** of 1,759 (5) | panic: log not found |
+| `7f565bb` ‡ | Last log index goes stale | **353, 0** of 2,500 | 9 | **258, 0** of 1,759 (5) | panic: log not found |
 | `fe8cdcd` | Commits and restores out of order | **174, 0** of 2,500 | 7 | **78, 0** (32) | commands out of order |
 | `a65e906` * | User restore strands older commits | **467, 0** of 2,500 | 4 | **506, 0** (2) | request never answered |
 | `6e41709` * | Leader lease counts servers without a vote | **39, 0** of 2,500 | 26 | **49, 0** (29) | leader does not step down |
@@ -156,6 +157,8 @@ until it stops leading, and that closes most of the window for the race. With on
 † The baseline's best evidence was another kind of failure; see RESULTS.md.
 \* A part of the harness was made with this bug in mind; see HELDOUT.md. The other 28
 held-out bugs were missed by both tools. [RESULTS.md](RESULTS.md) has every row.
+
+‡ Should not have been on the list; see [Limits](#limits).
 
 **Why so many misses?** One reason is the rule, and one is the library. Many versions
 have other bugs that fail in the same way, and the harness causes some failures itself
@@ -202,11 +205,12 @@ The tests need up to about 2.8 GB of memory:
 
 ```sh
 go test ./...
-./bin/raftsim search -set tuned -tool sim,native -out results/tuned
-./bin/raftsim search -set heldout -tool sim,native -out results/heldout
-./bin/raftsim search -set heldout -tool sim,native -out results/heldout -control
-./bin/raftsim report -set heldout -tool sim,native -out results/heldout
-./bin/raftsim verify -set heldout -out results/heldout
+# A new folder, because search skips results that already exist.
+./bin/raftsim search -set tuned -tool sim,native -out mine/tuned
+./bin/raftsim search -set heldout -tool sim,native -out mine/heldout
+./bin/raftsim search -set heldout -tool sim,native -out mine/heldout -control
+./bin/raftsim report -set heldout -tool sim,native -out mine/heldout
+./bin/raftsim verify -set heldout -out mine/heldout
 ```
 
 `results/` holds the outcome of every seed, so `report` works without a new search.
@@ -217,6 +221,12 @@ go test ./...
   harness was finished, so its faults and checks are not blind to them. Eight bugs with a
   direct link are marked. I also ran one held-out version with faults before the freeze
   by mistake, without looking at the outcome (PLAN.md, item 15).
+- **Two of the 34 should not be on the list.** `7f565bb` and `163a55f` each correct an earlier
+  commit of the same pull request (113 and 102), so neither bug was ever in a merged version.
+  HashiCorp's review caught the first one. HELDOUT.md leaves out two other commits for this
+  reason, and I missed these. PLAN.md says that no bug leaves the set after its results are
+  seen, so the counts keep them. Without them it is 5 of 32 for the simulator and 4 of 32 for
+  the baseline, and both pass marks still fail.
 - **"Missed" means missed within 2,500 seeds**, by a strict rule. It does not mean that a
   bug cannot be reached.
 - **A found bug is matched by its failure, not by its cause.** In the seeds compared,
@@ -230,8 +240,10 @@ go test ./...
   could not do this for the baseline, because its runs cannot be repeated.
 
   Some seeds also ask for more writes than the simulated disks can take. With all faults off,
-  49 of 2,000 seeds on upstream `dd4346d` still fail. All 49 pass when each client writes
-  every 60 ms on average and not every 5 ms. Both sides of a fix run the same harness.
+  49 of 2,000 seeds on upstream `dd4346d` still fail. For example:
+  `$(./bin/raftsim build -rev dd4346d) -from 3 -faults=false`. All 49 pass when each client writes
+  every 60 ms on average and not every 5 ms (a one-line change in `harness/plan.go`, not in
+  this repository). Both sides of a fix run the same harness.
 - **The fixes for 695, 696 and 697 are open pull requests** (753, 708, 735). They are not
   official.
 - **The network, disks and state machine are models.** Real files, TCP and TLS are not

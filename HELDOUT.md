@@ -62,6 +62,10 @@ as" is a guess made in advance. A detection does not have to match it.
 | `497108f` | 2024-08 | `831ddf8` | Pre-vote from the present leader is rejected (#605) |  | no leader |
 | `42d3446` | 2024-08 | `185ae2e` | Granting a pre-vote counts as contact with a leader (#609) |  | no leader |
 
+Noted on 2026-12-25, after the results: `7f565bb` and `163a55f` correct an earlier commit of
+the same pull request (113 and 102). By the rule used below for `8ba6aca` and `dd08310` they
+should have been left out. They stay, because no bug leaves the set after its results are seen.
+
 ## Considered and left out
 
 | commit | date | what it does | why it is out |
