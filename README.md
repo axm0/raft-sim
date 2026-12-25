@@ -198,7 +198,7 @@ harness and checks are the same as at the tag `freeze`. Later commits change onl
 report, the documents, the tests, path quoting in the build, how the build downloads raft,
 and a `go.mod` that keeps `harness/` out of `go test`, and add the demo, the CI workflow and
 the small program in `findings/`.
-The tests need up to about 2.7 GB of memory:
+The tests need up to about 2.8 GB of memory:
 
 ```sh
 go test ./...
