@@ -78,3 +78,35 @@ func TestCommandsFailWithoutResults(t *testing.T) {
 		}
 	}
 }
+
+func TestPairs(t *testing.T) {
+	a := search.Seed{Seed: 1}
+	b := search.Seed{Seed: 2}
+	a.Violation = &struct {
+		Kind   string `json:"kind"`
+		Detail string `json:"detail"`
+	}{"progress", ""}
+	fixed := search.Seed{Seed: 1}
+	d, lost, err := compareSeeds([]search.Seed{a, b}, []search.Seed{b, fixed})
+	if err != nil || lost != 0 || d["progress"] != (changes{Gone: 1, First: 1}) {
+		t.Fatal(d, lost, err)
+	}
+	if _, _, err := compareSeeds([]search.Seed{a, b}, []search.Seed{b, b}); err == nil {
+		t.Fatal("duplicate accepted")
+	}
+}
+
+func TestPairsSeparateReplacementFromCleanTrial(t *testing.T) {
+	failure := func(seed uint64, kind string) search.Seed {
+		return search.Seed{Seed: seed, Violation: &struct {
+			Kind   string `json:"kind"`
+			Detail string `json:"detail"`
+		}{kind, ""}}
+	}
+	before := []search.Seed{failure(9, "old"), failure(2, "old"), failure(3, "old"), failure(4, "old")}
+	after := []search.Seed{{Seed: 4, Lost: "timeout"}, failure(3, "old"), failure(2, "new"), {Seed: 9}}
+	d, lost, err := compareSeeds(before, after)
+	if err != nil || lost != 1 || len(d) != 2 || d["old"] != (changes{Gone: 1, Changed: 1, Both: 1, First: 2}) || d["new"] != (changes{New: 1}) {
+		t.Fatal(d, lost, err)
+	}
+}

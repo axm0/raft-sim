@@ -18,6 +18,7 @@ const usage = `usage: raftsim <command> [flags]
   build   compile the harness for one version of hashicorp/raft
   search  run a set of bugs and save every seed's result
   report  judge saved results
+  pairs   compare simulator signatures by matching seed across revisions
   replay  run one seed again, with its events
   verify  run the seeds behind the report again and compare trace hashes
 `
@@ -97,6 +98,12 @@ func run(cmd string, args []string) error {
 			return verify(b, dir, bugs, *reps)
 		}
 		return report(dir, bugs, strings.Split(*tool, ","), other, *reps)
+	case "pairs":
+		bugs, err := search.Load(root, *set)
+		if err != nil {
+			return err
+		}
+		return pairs(dir, bugs, *reps)
 	case "replay":
 		if *rev == "" {
 			bugs, err := search.Load(root, *set)

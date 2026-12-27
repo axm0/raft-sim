@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -261,9 +262,14 @@ func Read(dir string, j Job) ([]Seed, error) {
 	}
 	dec := json.NewDecoder(z)
 	var out []Seed
-	for dec.More() {
+	for {
 		var s Seed
-		if err := dec.Decode(&s); err != nil {
+		// Read through the gzip footer so a truncated archive cannot score.
+		err := dec.Decode(&s)
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
 			return nil, err
 		}
 		out = append(out, s)

@@ -60,3 +60,31 @@ func TestMissingResultsAreNotDetections(t *testing.T) {
 		t.Errorf("%+v", v)
 	}
 }
+
+func TestIncompleteRepetition(t *testing.T) {
+	for _, kind := range []string{"empty", "missing footer"} {
+		t.Run(kind, func(t *testing.T) {
+			dir, bug := t.TempDir(), Bug{ID: "partial"}
+			for _, side := range []string{"before", "after"} {
+				for rep := range 2 {
+					save(t, dir, Job{bug, side, build.Sim, rep}, 10, 0, nil)
+				}
+			}
+			j := Job{bug, "after", build.Sim, 1}
+			if kind == "empty" {
+				save(t, dir, j, 0, 0, nil)
+			} else {
+				info, err := os.Stat(j.Path(dir))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Truncate(j.Path(dir), info.Size()-4); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if !Judge(dir, bug, build.Sim, "after", 2).Missing {
+				t.Fatal("accepted incomplete repetition")
+			}
+		})
+	}
+}

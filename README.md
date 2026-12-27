@@ -303,3 +303,17 @@ in advance, both sides of every fix, and a baseline with the same budget.
 MPL-2.0, like hashicorp/raft. Raft's source is not in this repository. The build
 step downloads it, rewrites a private copy under `.work/`, and adds one small file
 (`harness/probe.go.txt`) that reads a server's role and term.
+
+### Compare individual simulator trials
+
+Run `go run ./cmd/raftsim pairs -set heldout -out results/heldout` to join
+the before and after trials by seed. The report separates signatures that
+disappear on a clean trial from signatures replaced by another failure.
+A changed signature also counts as an arrival on its own row. Lost pairs
+are excluded. Zero in the example-seed column means there was no such case.
+
+For example, `30f065a` had two election-safety failures before the change.
+Both seeds produced a different failure afterwards. Replay one with
+`go run ./cmd/raftsim replay -set 30f065a -seed 1000203` and again with
+`-side after`. A source change can alter the schedule, so this diagnostic
+does not change the original detection count or establish causality.

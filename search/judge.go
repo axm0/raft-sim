@@ -80,7 +80,7 @@ func Judge(dir string, bug Bug, tool build.Mode, other string, reps int) Verdict
 	for i, side := range []string{"before", other} {
 		for r := range reps {
 			s, err := Read(dir, Job{bug, side, tool, r})
-			if err != nil {
+			if err != nil || len(s) == 0 {
 				v.Missing = true
 				return v
 			}
